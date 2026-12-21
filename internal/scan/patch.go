@@ -5,102 +5,99 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 )
 
-// patchHandler consumes one unified-diff line at a time and emits every ADDED
-// line with its path and new-file line number. It understands the output of
-// `git log -p --format=%x1e<sha>%x1f<date>` and `git diff --cached -U0`.
+const maxChunkBytes = 1 << 20
+
+// patchHandler reads diff output line by line and hands each run of added lines
+// to the scanner. It understands `git log -p --format=%x1e<sha>%x1f<date>`,
+// `git diff --cached` and the combined diffs git prints for merges.
 type patchHandler struct {
 	commit, date, path string
-	line               int
-	inHunk             bool
-	onLine             func(commit, date, path string, lineNo int, text string)
+	line               int // new-file number of the next line
+	cols               int // prefix width: 1, or one per parent for a merge; 0 outside a hunk
+	chunk              strings.Builder
+	start              int // line number of the chunk's first line
+	onChunk            func(commit, date, path string, first int, text string)
+}
+
+func (p *patchHandler) flush() {
+	if p.chunk.Len() > 0 {
+		text := p.chunk.String()
+		p.chunk.Reset()
+		// --text makes git print binary files too; drop those.
+		if p.path != "" && strings.IndexByte(text, 0) < 0 {
+			p.onChunk(p.commit, p.date, p.path, p.start, strings.TrimSuffix(text, "\n"))
+		}
+	}
 }
 
 func (p *patchHandler) feed(raw []byte) {
-	rawLine := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+	s := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
 
-	// Commit header written by --format=%x1e%H%x1f%cI (history mode only).
-	if strings.HasPrefix(rawLine, "\x1e") {
-		sha, date, _ := strings.Cut(rawLine[1:], "\x1f")
-		p.commit, p.date = sha, date
-		p.path = ""
-		p.inHunk = false
-		return
-	}
-	if strings.HasPrefix(rawLine, "diff --git ") {
-		p.path = ""
-		p.inHunk = false
-		return
-	}
-	if n, ok := parseHunkStart(rawLine); ok {
-		p.line = n
-		p.inHunk = true
-		return
-	}
-	if !p.inHunk {
-		switch {
-		case strings.HasPrefix(rawLine, "+++ "):
-			p.path = parseDiffPath(rawLine[4:])
-		case strings.HasPrefix(rawLine, "rename to "):
-			p.path = parseDiffPath(strings.TrimPrefix(rawLine, "rename to "))
+	if p.cols > 0 && len(s) >= p.cols {
+		prefix := s[:p.cols]
+		if strings.Trim(prefix, "+- ") == "" {
+			switch {
+			case strings.Contains(prefix, "-"): // not in the new file
+			case strings.Count(prefix, "+") == p.cols:
+				if p.chunk.Len() == 0 {
+					p.start = p.line
+				}
+				p.chunk.WriteString(s[p.cols:])
+				p.chunk.WriteByte('\n')
+				p.line++
+				if p.chunk.Len() > maxChunkBytes { // bounds memory on huge files
+					p.flush()
+				}
+			default:
+				p.flush()
+				p.line++
+			}
+			return
 		}
-		// index/mode/---/Binary lines need no state.
-		return
+		if s[0] == '\\' { // "\ No newline at end of file"
+			return
+		}
 	}
 
-	// Inside a hunk every content line is prefixed with '+', '-' or ' ', so an
-	// added line that itself starts with "++" is safe here: the "+++ b/path"
-	// header was already consumed before the first "@@".
-	if rawLine == "" {
-		p.inHunk = false
-		return
-	}
-	switch rawLine[0] {
-	case '+':
-		p.onLine(p.commit, p.date, p.path, p.line, rawLine[1:])
-		p.line++
-	case ' ':
-		p.line++
-	case '-', '\\':
-		// removed line, or "\ No newline at end of file": not staged/added content
-	default:
-		p.inHunk = false
+	p.flush()
+	switch {
+	case strings.HasPrefix(s, "\x1e"): // commit header
+		p.commit, p.date, _ = strings.Cut(s[1:], "\x1f")
+		p.path, p.cols = "", 0
+	case strings.HasPrefix(s, "diff "):
+		p.path, p.cols = "", 0
+	case strings.HasPrefix(s, "@@"):
+		p.cols = 0
+		ats := len(s) - len(strings.TrimLeft(s, "@"))
+		if n, ok := parseHunkStart(s); ok && ats >= 2 {
+			p.line, p.cols = n, ats-1
+		}
+	case p.cols == 0 && strings.HasPrefix(s, "+++ "):
+		p.path = parseDiffPath(s[4:])
 	}
 }
 
 // parseHunkStart reads the new-file start line from "@@ -a,b +c,d @@".
 func parseHunkStart(s string) (int, bool) {
-	if !strings.HasPrefix(s, "@@ ") {
-		return 0, false
-	}
-	rest := s[3:]
-	end := strings.Index(rest, " @@")
-	if end < 0 {
-		return 0, false
-	}
-	for _, f := range strings.Fields(rest[:end]) {
-		if !strings.HasPrefix(f, "+") {
-			continue
-		}
-		num := f[1:]
-		if c := strings.IndexByte(num, ','); c >= 0 {
-			num = num[:c]
-		}
-		if n, err := strconv.Atoi(num); err == nil {
-			return n, true
+	for _, f := range strings.Fields(s) {
+		if num, ok := strings.CutPrefix(f, "+"); ok {
+			num, _, _ = strings.Cut(num, ",")
+			n, err := strconv.Atoi(num)
+			return n, err == nil
 		}
 	}
 	return 0, false
 }
 
-// parseDiffPath turns the text after "+++ " (or "rename to ") into a plain
-// relative path. Git quotes paths with special characters and appends a TAB
-// when an unquoted path contains spaces.
+// parseDiffPath turns the text after "+++ " into a relative path. Git quotes
+// paths with special characters and appends a TAB when a path contains spaces.
 func parseDiffPath(s string) string {
-	s = strings.TrimSuffix(s, "\r")
 	if strings.HasPrefix(s, `"`) {
 		if unquoted, err := strconv.Unquote(s); err == nil {
 			s = unquoted
@@ -119,10 +116,9 @@ func parseDiffPath(s string) string {
 // longLineReader reads newline-terminated lines of any length. A line longer
 // than max is consumed and discarded (complete=false) instead of exhausting memory.
 type longLineReader struct {
-	r     *bufio.Reader
-	max   int
-	buf   []byte
-	total int64
+	r   *bufio.Reader
+	max int
+	buf []byte
 }
 
 func newLongLineReader(r io.Reader, max int) *longLineReader {
@@ -136,7 +132,6 @@ func (l *longLineReader) next() ([]byte, bool, error) {
 	tooLong := false
 	for {
 		frag, err := l.r.ReadSlice('\n')
-		l.total += int64(len(frag))
 		if !tooLong {
 			if len(l.buf)+len(frag) > l.max {
 				tooLong = true
@@ -145,139 +140,122 @@ func (l *longLineReader) next() ([]byte, bool, error) {
 				l.buf = append(l.buf, frag...)
 			}
 		}
-		if err == bufio.ErrBufferFull {
+		switch {
+		case err == bufio.ErrBufferFull:
 			continue
-		}
-		if err == io.EOF {
-			if len(l.buf) == 0 {
-				return nil, !tooLong, io.EOF
-			}
-			return l.buf, true, nil
-		}
-		if err != nil {
+		case err == io.EOF && len(l.buf) == 0 && !tooLong:
+			return nil, true, io.EOF
+		case err != nil && err != io.EOF:
 			return nil, false, err
-		}
-		if tooLong {
+		case tooLong:
 			return nil, false, nil
 		}
 		return l.buf, true, nil
 	}
 }
 
-// patchResult is what a streamed diff yields.
-type patchResult struct {
-	Findings  []Finding
-	Commits   int
-	Files     map[string]struct{}
-	Truncated bool
-}
-
-type patchSpec struct {
-	target     string
-	args       []string
-	source     string // "staged" or "history"
-	history    bool
-	maxCommits int
-	maxBytes   int64
-	ignore     *ignoreList
-}
-
-const maxPatchLineBytes = 8 << 20
-
-// runPatch streams `git <args>` through the patch parser and line scanner.
-func runPatch(spec patchSpec) (*patchResult, error) {
-	res := &patchResult{Findings: []Finding{}, Files: map[string]struct{}{}}
-	cmd := gitCmd(spec.target, spec.args...)
+// runPatch streams `git <args>` once through the parser, appending findings to
+// found. It returns the number of files with added lines.
+func runPatch(target, source string, ig *ignoreList, r *Report, found *[]Finding, args ...string) (int, error) {
+	// git ignores --relative for merge diffs, so strip the subfolder here too.
+	prefix, err := gitOut(target, "rev-parse", "--show-prefix")
+	if err != nil {
+		return 0, err
+	}
+	prefix = strings.TrimSuffix(prefix, "\n")
+	cmd := gitCmd(target, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return 0, err
 	}
 
+	files := map[string]struct{}{}
 	handler := &patchHandler{}
-	handler.onLine = func(commit, date, path string, lineNo int, text string) {
-		if path == "" {
+	// Chunks are checked on all cores while git keeps streaming; results are
+	// collected in stream order.
+	var results []*[]Finding
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
+	handler.onChunk = func(commit, date, path string, first int, text string) {
+		path = strings.TrimPrefix(path, prefix)
+		files[path] = struct{}{}
+		if ig.Match(path) {
 			return
 		}
-		res.Files[path] = struct{}{}
-		if spec.ignore.Match(path) {
-			return
-		}
-		res.Findings = append(res.Findings, scanOneLine(text, path, spec.source, commit, date, lineNo)...)
+		out := new([]Finding)
+		results = append(results, out)
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			*out = scanText(text, path, source, commit, date, first)
+			<-slots
+		}()
 	}
+	defer wg.Wait()
 
-	lines := newLongLineReader(stdout, maxPatchLineBytes)
-	truncated := false
+	lines := newLongLineReader(stdout, int(defaultMaxFileBytes))
 	for {
 		line, complete, err := lines.next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
+			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
-			return nil, err
+			return 0, err
 		}
-		if spec.history && len(line) > 0 && line[0] == '\x1e' {
-			if res.Commits >= spec.maxCommits {
-				truncated = true
-				break
-			}
-			res.Commits++
+		if !complete {
+			handler.flush()
+			handler.line++
+			r.Skipped.Large++
+			continue
 		}
-		if spec.maxBytes > 0 && lines.total > spec.maxBytes {
-			truncated = true
-			break
+		if source == "history" && len(line) > 0 && line[0] == '\x1e' {
+			r.CommitsScanned++
 		}
-		if complete {
-			handler.feed(line)
-		}
+		handler.feed(line)
+	}
+	handler.flush()
+	wg.Wait()
+	for _, part := range results {
+		*found = append(*found, *part...)
 	}
 
-	if truncated {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		res.Truncated = true
-		return res, nil
-	}
 	if err := cmd.Wait(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()
 		}
-		return nil, fmt.Errorf("git %s: %s", spec.args[0], msg)
+		return 0, fmt.Errorf("git %s: %s", args[0], msg)
 	}
-	return res, nil
+	return len(files), nil
 }
 
-func scanStaged(target string, ig *ignoreList) (*patchResult, error) {
-	return runPatch(patchSpec{
-		target: target,
-		args: []string{
-			"diff", "--cached", "--no-color", "-U0",
-			"--no-ext-diff", "--no-textconv", "--no-renames",
-			"--relative", "--", ".",
-		},
-		source: "staged",
-		ignore: ig,
-	})
+// --text: a .gitattributes "-diff" or "binary" mark must not hide a file.
+var diffFlags = []string{
+	"--no-color", "-U0", "--text", "--no-ext-diff", "--no-textconv", "--no-renames",
+	"--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "--relative",
 }
 
-func scanHistory(target string, ig *ignoreList, maxCommits int, maxBytes int64) (*patchResult, error) {
-	return runPatch(patchSpec{
-		target: target,
-		args: []string{
-			"log", "-p", "--all", "--no-color", "-U0",
-			"--no-ext-diff", "--no-textconv", "--no-renames", "--diff-merges=off",
-			"--relative", "--format=%x1e%H%x1f%cI", "--", ".",
-		},
-		source:     "history",
-		history:    true,
-		maxCommits: maxCommits,
-		maxBytes:   maxBytes,
-		ignore:     ig,
-	})
+func scanStaged(target string, ig *ignoreList, r *Report, found *[]Finding) (int, error) {
+	args := append([]string{"diff", "--cached"}, diffFlags...)
+	return runPatch(target, "staged", ig, r, found, append(args, "--", ".")...)
+}
+
+func scanHistory(target string, ig *ignoreList, r *Report, found *[]Finding) error {
+	out, err := gitOut(target, "rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return err
+	}
+	r.Shallow = strings.TrimSpace(out) == "true"
+	// Dense combined diffs show what a merge itself introduced.
+	args := append([]string{"log", "-p", "--all", "--diff-merges=dense-combined", "--format=%x1e%H%x1f%cI"}, diffFlags...)
+	_, err = runPatch(target, "history", ig, r, found, append(args, "--", ".")...)
+	return err
 }

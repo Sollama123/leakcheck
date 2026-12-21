@@ -96,7 +96,7 @@ func TestTreeScanTempDirNotGit(t *testing.T) {
 	writeFile(t, dir, "sub/clean.py", "print('hello')\n")
 	writeFile(t, dir, ".env", "JWT_SECRET="+testEnvValue+"\n")
 	writeFile(t, dir, "binary.bin", "\x00\x01\x02"+orKey+"\n")
-	writeFile(t, dir, "big.txt", strings.Repeat("a", (2<<20)+10))
+	writeFile(t, dir, "big.txt", strings.Repeat("a", (10<<20)+10))
 
 	r := mustScan(t, Options{Path: dir})
 
@@ -118,7 +118,7 @@ func TestTreeScanTempDirNotGit(t *testing.T) {
 	found := map[string]Finding{}
 	for _, f := range r.Findings {
 		found[f.Pattern] = f
-		if strings.Contains(f.Masked+f.Context, orKey) {
+		if strings.Contains(f.Masked, orKey) {
 			t.Fatalf("finding leaks the raw key: %+v", f)
 		}
 	}
@@ -135,21 +135,17 @@ func TestTreeScanTempDirNotGit(t *testing.T) {
 	if !strings.HasPrefix(or.Masked, "sk-or-v1") || !strings.HasSuffix(or.Masked, orKey[len(orKey)-4:]) {
 		t.Fatalf("masked = %q", or.Masked)
 	}
-	if or.Context != "const key = \""+or.Masked+"\";" {
-		t.Fatalf("context = %q", or.Context)
-	}
-	envFinding, ok := found["env-high-entropy"]
+	envFinding, ok := found["generic-secret"]
 	if !ok {
-		t.Fatalf("missing env-high-entropy finding: %+v", r.Findings)
+		t.Fatalf("missing generic-secret finding: %+v", r.Findings)
 	}
 	if envFinding.Path != ".env" || envFinding.Line != 1 || envFinding.Severity != "possible" {
-		t.Fatalf("env finding = %+v", envFinding)
+		t.Fatalf("generic finding = %+v", envFinding)
 	}
 	if r.Summary.Keys != 2 || r.Summary.Files != 2 {
 		t.Fatalf("summary = %+v", r.Summary)
 	}
-	wantPrefix := "2 keys in 2 files. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate."
-	if r.Summary.Verdict != wantPrefix {
+	if r.Summary.Verdict != "2 keys in 2 files." {
 		t.Fatalf("verdict = %q", r.Summary.Verdict)
 	}
 }
@@ -239,7 +235,7 @@ func TestStagedScanSeesOnlyAddedStagedLines(t *testing.T) {
 	if len(clean.Findings) != 0 {
 		t.Fatalf("staged deletion produced findings: %+v", clean.Findings)
 	}
-	if clean.Summary.Verdict != "0 keys in 0 files. Nothing to revoke." {
+	if clean.Summary.Verdict != "No keys found." {
 		t.Fatalf("verdict = %q", clean.Summary.Verdict)
 	}
 }
@@ -270,8 +266,8 @@ func TestHistoryFindsKeyDeletedInLaterCommit(t *testing.T) {
 	if r.Mode != "tree+history" {
 		t.Fatalf("mode = %q", r.Mode)
 	}
-	if r.CommitsScanned != 3 || r.HistoryTruncated {
-		t.Fatalf("commits scanned = %d truncated = %v, want 3 and false", r.CommitsScanned, r.HistoryTruncated)
+	if r.CommitsScanned != 3 || r.Shallow {
+		t.Fatalf("commits scanned = %d shallow = %v, want 3 and false", r.CommitsScanned, r.Shallow)
 	}
 	if tree := bySource(r.Findings, "tree"); len(tree) != 0 {
 		t.Fatalf("working tree should be clean, got %+v", tree)
@@ -293,16 +289,13 @@ func TestHistoryFindsKeyDeletedInLaterCommit(t *testing.T) {
 	if f.Date == "" {
 		t.Fatal("history finding has no date")
 	}
-	if strings.Contains(f.Masked+f.Context, oldKey) {
+	if strings.Contains(f.Masked, oldKey) {
 		t.Fatalf("history finding leaks raw key: %+v", f)
-	}
-	if f.Context != "export const key = \""+f.Masked+"\";" {
-		t.Fatalf("context = %q", f.Context)
 	}
 	if r.Summary.Keys != 1 || r.Summary.Files != 1 {
 		t.Fatalf("summary = %+v, want 1 key in 1 file (even though only in history)", r.Summary)
 	}
-	want := "1 key in 1 file. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate."
+	want := "1 key in 1 file."
 	if r.Summary.Verdict != want {
 		t.Fatalf("verdict = %q, want %q", r.Summary.Verdict, want)
 	}
@@ -324,12 +317,9 @@ func TestHistoryAddedLineStartingWithPlusPlusIsContent(t *testing.T) {
 		t.Fatalf("tree findings = %d, want 1", len(r.Findings))
 	}
 
-	hist := bySource(mustScan(t, Options{Path: repo}).Findings, "history")
-	if len(hist) != 1 {
-		t.Fatalf("history findings = %d, want 1: %+v", len(hist), hist)
-	}
-	if hist[0].Path != "weird.txt" || hist[0].Line != 2 || hist[0].Commit != sha {
-		t.Fatalf("history finding = %s:%d @ %s", hist[0].Path, hist[0].Line, hist[0].Commit)
+	both := mustScan(t, Options{Path: repo}).Findings
+	if len(both) != 1 || both[0].Source != "tree" || both[0].Line != 2 || both[0].Commit != sha {
+		t.Fatalf("want one merged finding naming %s, got %+v", sha, both)
 	}
 }
 
@@ -339,9 +329,11 @@ func TestHistoryPathWithSpacesAndUnicode(t *testing.T) {
 	writeFile(t, repo, "üni/config.js", "const k = \""+testSecret("sk-or-v1-", 47)+"\";\n")
 	commitAll(t, repo, "odd paths")
 
-	hist := bySource(mustScan(t, Options{Path: repo}).Findings, "history")
 	got := map[string]bool{}
-	for _, f := range hist {
+	for _, f := range mustScan(t, Options{Path: repo}).Findings {
+		if f.Commit == "" {
+			t.Errorf("%s: not matched in history", f.Path)
+		}
 		got[f.Path] = true
 	}
 	for _, want := range []string{"my dir/my key.js", "üni/config.js"} {
@@ -362,8 +354,8 @@ func TestSubdirScanReportsRelativePaths(t *testing.T) {
 	commitAll(t, repo, "two files")
 
 	r := mustScan(t, Options{Path: filepath.Join(repo, "sub")})
-	if len(r.Findings) != 2 {
-		t.Fatalf("findings = %d, want 2 (tree + history): %+v", len(r.Findings), r.Findings)
+	if len(r.Findings) != 1 {
+		t.Fatalf("findings = %d, want 1 (tree and history merged): %+v", len(r.Findings), r.Findings)
 	}
 	for _, f := range r.Findings {
 		if f.Path != "config.js" {
@@ -416,87 +408,30 @@ func TestIgnoreAndAllowApplyToHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = mustScan(t, Options{Path: repo})
-	if got := bySource(r.Findings, "history"); len(got) != 1 || got[0].Path != "generated/bundle.js" {
+	if got := r.Findings; len(got) != 1 || got[0].Commit == "" || got[0].Path != "generated/bundle.js" {
 		t.Fatalf("history findings without ignore = %+v, want 1 for generated/bundle.js", got)
 	}
 }
 
-func TestEnvRuleStaysQuietOutsideEnvFiles(t *testing.T) {
+func TestUnquotedValuesAreOnlyReadInConfigFiles(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, dir, "config.js", "const OPENAI_API_KEY = \""+testEnvValue+"\";\n")
+	writeFile(t, dir, "config.js", "const OPENAI_API_KEY = "+testEnvValue+";\n")
 	writeFile(t, dir, "notes.md", "API_KEY="+testEnvValue+"\n")
-	r := mustScan(t, Options{Path: dir})
-	if len(r.Findings) != 0 {
-		t.Fatalf("env-style rule flagged non-env files: %+v", r.Findings)
+	if r := mustScan(t, Options{Path: dir}); len(r.Findings) != 0 {
+		t.Fatalf("unquoted value flagged outside config files: %+v", r.Findings)
 	}
 }
 
-func TestContextRedactsNeighbouringSecretsAndWindowsLongLines(t *testing.T) {
-	dir := t.TempDir()
-	first := testSecret("sk-or-v1-", 40)
-	second := testSecret("ghp_", 36)
-	long := strings.Repeat("x", 200)
-	line := long + " a=\"" + first + "\" b=\"" + second + "\" " + long
-	writeFile(t, dir, "both.js", line+"\n")
-
-	r := mustScan(t, Options{Path: dir})
-	if len(r.Findings) != 2 {
-		t.Fatalf("findings = %d, want 2: %+v", len(r.Findings), r.Findings)
-	}
-	for _, f := range r.Findings {
-		if strings.Contains(f.Context, first) || strings.Contains(f.Context, second) {
-			t.Fatalf("context leaks a raw secret: %q", f.Context)
-		}
-		if !strings.Contains(f.Context, first[:8]+"…") || !strings.Contains(f.Context, second[:8]+"…") {
-			t.Fatalf("context should show both masked secrets: %q", f.Context)
-		}
-		if !strings.HasPrefix(f.Context, "…") || !strings.HasSuffix(f.Context, "…") {
-			t.Fatalf("long line context should be windowed with ellipses: %q", f.Context)
-		}
-		if n := len([]rune(f.Context)); n > 150 {
-			t.Fatalf("context too long (%d runes): %q", n, f.Context)
-		}
-	}
-	// Each finding's window is centred on its own masked secret, so the two
-	// contexts may differ, but both must keep every secret redacted.
-	if r.Findings[0].Path != "both.js" || r.Findings[1].Path != "both.js" {
-		t.Fatalf("unexpected paths: %s, %s", r.Findings[0].Path, r.Findings[1].Path)
-	}
-}
-
-func TestHistoryTruncationCaps(t *testing.T) {
-	repo := initRepo(t)
-	for i, name := range []string{"a.js", "b.js", "c.js"} {
-		writeFile(t, repo, name, "const k = \""+testSecret("sk-or-v1-", 52+i)+"\";\n")
-		commitAll(t, repo, "key "+name)
-	}
-
-	r := mustScan(t, Options{Path: repo, MaxHistoryCommits: 1})
-	if !r.HistoryTruncated {
-		t.Fatal("HistoryTruncated = false with MaxHistoryCommits=1")
-	}
-	if r.CommitsScanned != 1 {
-		t.Fatalf("CommitsScanned = %d, want 1", r.CommitsScanned)
-	}
-	hist := bySource(r.Findings, "history")
-	if len(hist) != 1 || hist[0].Path != "c.js" {
-		t.Fatalf("history findings with cap 1 = %+v, want only newest c.js", hist)
-	}
-
-	small := mustScan(t, Options{Path: repo, MaxHistoryBytes: 512})
-	if !small.HistoryTruncated {
-		t.Fatal("HistoryTruncated = false with MaxHistoryBytes=512")
-	}
-}
-
-func TestRunRejectsMissingAndNonDirectoryPaths(t *testing.T) {
+func TestMissingPathAndSingleFile(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Run(Options{Path: filepath.Join(dir, "nope")}); err == nil {
 		t.Fatal("want error for missing path")
 	}
-	writeFile(t, dir, "file.txt", "hi")
-	if _, err := Run(Options{Path: filepath.Join(dir, "file.txt")}); err == nil || !strings.Contains(err.Error(), "not a directory") {
-		t.Fatalf("error = %v, want not a directory", err)
+	writeFile(t, dir, "one.js", "k = \""+testSecret("sk-or-v1-", 40)+"\"\n")
+	writeFile(t, dir, "two.js", "k = \""+testSecret("sk-or-v1-", 41)+"\"\n")
+	r := mustScan(t, Options{Path: filepath.Join(dir, "one.js")})
+	if len(r.Findings) != 1 || r.Findings[0].Path != "one.js" || r.FilesScanned != 1 {
+		t.Fatalf("single file scan = %+v", r.Findings)
 	}
 }
 
@@ -511,7 +446,7 @@ func TestCleanRepoSummary(t *testing.T) {
 	if r.Summary.Keys != 0 || r.Summary.Files != 0 {
 		t.Fatalf("summary = %+v", r.Summary)
 	}
-	if r.Summary.Verdict != "0 keys in 0 files. Nothing to revoke." {
+	if r.Summary.Verdict != "No keys found." {
 		t.Fatalf("verdict = %q", r.Summary.Verdict)
 	}
 	if r.Mode != "tree+history" || r.CommitsScanned != 1 {
@@ -631,8 +566,10 @@ func TestPatchHandlerTracksStateAcrossHunks(t *testing.T) {
 	}
 	var got []emitted
 	h := &patchHandler{}
-	h.onLine = func(commit, date, path string, lineNo int, text string) {
-		got = append(got, emitted{commit, date, path, lineNo, text})
+	h.onChunk = func(commit, date, path string, first int, text string) {
+		for i, l := range strings.Split(text, "\n") {
+			got = append(got, emitted{commit, date, path, first + i, l})
+		}
 	}
 	stream := "\x1eabc123\x1f2026-01-02T03:04:05Z\n" +
 		"\n" +

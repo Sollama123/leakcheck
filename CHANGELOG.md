@@ -3,6 +3,47 @@
 All notable changes to leakcheck are recorded here. The JSON report shape is
 versioned by `schema_version` (currently `1`).
 
+## [0.2.0-beta.1] - unreleased
+
+### Changed
+
+- New report: one block per key with every location, sorted by severity, with
+  the next steps at the end. Source lines are no longer echoed.
+- Each key is counted once. Working tree, staged and history hits in the same
+  file are one finding that names the oldest commit.
+- JSON `schema_version` is 2: `context` and `history_truncated` are gone;
+  `fingerprint`, `shallow_clone`, `baselined` and `skipped.submodules` are new.
+- `--html` was removed. Use `--json` or the new `--sarif`.
+- Masks show less of each secret.
+- History has no commit or size cap any more, and the file size limit is 10 MB.
+- The hook shows the findings itself and warns when the binary is missing.
+  Run `leakcheck --install-hook` again to update an installed hook.
+
+### Added
+
+- Rules for GitLab, Google OAuth, Slack and Stripe webhooks, SendGrid,
+  Telegram, PyPI, Hugging Face, Groq, Replicate, xAI, DigitalOcean, Shopify,
+  Linear, AWS secret keys, Azure storage, JWTs, and random values assigned to
+  secret-sounding names in any file (replaces the `.env`-only rule).
+- `--sarif`, `--baseline`, `--version`, single-file scanning, flags after the path.
+- GitHub Action, pre-commit hook definition, release workflow.
+
+### Fixed
+
+- Keys added while resolving a merge were missed.
+- The default scan missed keys that were staged but removed from the file.
+- A `-diff` or `binary` git attribute hid a file's history.
+- Scanning a gitignored folder, or a repository git refused to read, reported clean.
+- Symlinks were followed outside the project.
+- Google keys ending in `-` and UTF-16 files were missed.
+- Placeholders, sequential examples and PEM headers quoted in code were reported.
+- Control characters in file names reached the terminal.
+
+### Faster
+
+- Keyword prefilter and concurrent scanning. On a generated 2,000-commit,
+  600-file repository a full scan went from 15.0 s to 1.5 s (Apple Silicon Mac).
+
 ## [0.1.0] — 2026-12-19
 
 First working release. Single static Go binary, stdlib only, zero network.

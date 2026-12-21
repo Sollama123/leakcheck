@@ -1,0 +1,23 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go test ./...
+      - run: scripts/build-release.sh "$GITHUB_REF_NAME" dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        # A tag with a suffix (v1.0.0-beta.1) is a pre-release, never "Latest".
+        run: |
+          flags=(--verify-tag --generate-notes)
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease --latest=false) ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* "${flags[@]}"

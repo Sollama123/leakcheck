@@ -99,7 +99,7 @@ func TestHelpFlag(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%s exit = %d, want 0", flag, code)
 		}
-		for _, want := range []string{"Usage:", "--staged", "--install-hook", "--html", "Exit codes: 0 clean"} {
+		for _, want := range []string{"Usage:", "--staged", "--install-hook", "--sarif", "Exit codes: 0 clean"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s output missing %q", flag, want)
 			}
@@ -111,7 +111,7 @@ func TestBadFlagCombinationsExit2(t *testing.T) {
 	dir := t.TempDir()
 	cases := [][]string{
 		{"--bogus"},
-		{"--json", "--html", dir},
+		{"--json", "--sarif", dir},
 		{"-o", filepath.Join(dir, "r.txt"), dir},
 		{"--install-hook", "--uninstall-hook", dir},
 		{dir, dir},
@@ -161,7 +161,7 @@ func TestJSONReportExitCodeAndMasking(t *testing.T) {
 	if report.Summary.Keys != 1 || report.Summary.Files != 1 {
 		t.Fatalf("summary = %+v", report.Summary)
 	}
-	if !strings.Contains(report.Summary.Verdict, "revoke it, then rotate.") {
+	if report.Summary.Verdict != "1 key in 1 file." {
 		t.Fatalf("verdict = %q", report.Summary.Verdict)
 	}
 
@@ -174,7 +174,7 @@ func TestJSONReportExitCodeAndMasking(t *testing.T) {
 	if !strings.Contains(out, `"findings": []`) {
 		t.Fatalf("clean JSON should have an empty findings array:\n%s", out)
 	}
-	if !strings.Contains(out, "0 keys in 0 files. Nothing to revoke.") {
+	if !strings.Contains(out, "No keys found.") {
 		t.Fatalf("clean JSON missing verdict:\n%s", out)
 	}
 }
@@ -223,40 +223,29 @@ func TestInstallHookOutsideRepoIsExit2(t *testing.T) {
 	}
 }
 
-func TestHTMLReportWrittenToFile(t *testing.T) {
+func TestSARIFWrittenToFileWithFlagsAfterPath(t *testing.T) {
 	dir := t.TempDir()
 	rawKey := cliTestSecret("sk-or-v1-", 46)
-	writeFile(t, dir, "x.js", "const a = \"<script>alert(1)</script>\"; const key = \""+rawKey+"\";\n")
-	outPath := filepath.Join(t.TempDir(), "report.html")
+	writeFile(t, dir, "x.js", "const key = \""+rawKey+"\";\n")
+	outPath := filepath.Join(t.TempDir(), "report.sarif")
 
-	code, out, errOut := runCLI("--html", "-o", outPath, dir)
-	if code != 1 {
-		t.Fatalf("exit = %d, want 1 (stderr: %s)", code, errOut)
-	}
-	if out != "" {
-		t.Fatalf("report went to stdout as well as -o file: %q", out)
+	code, out, errOut := runCLI(dir, "--sarif", "--quiet", "-o", outPath)
+	if code != 1 || out != "" {
+		t.Fatalf("exit = %d, stdout = %q, stderr = %s", code, out, errOut)
 	}
 	data, err := os.ReadFile(outPath)
 	if err != nil {
 		t.Fatalf("report file not written: %v", err)
 	}
-	doc := string(data)
-	if strings.Contains(doc, rawKey) {
-		t.Fatal("HTML report leaked the raw key")
+	if strings.Contains(string(data), rawKey) || !strings.Contains(string(data), `"ruleId": "openrouter"`) {
+		t.Fatalf("bad SARIF: %s", data)
 	}
-	for _, want := range []string{
-		"<!doctype html>", "&lt;script&gt;alert(1)&lt;/script&gt;",
-		"1 key in 1 file. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate.",
-		`href="https://openrouter.ai/settings/keys"`,
-	} {
-		if !strings.Contains(doc, want) {
-			t.Errorf("HTML report missing %q", want)
-		}
-	}
-	for _, bad := range []string{"<script", "<link", "src=", "@import"} {
-		if strings.Contains(strings.ToLower(doc), bad) {
-			t.Errorf("HTML report must not contain %q", bad)
-		}
+}
+
+func TestVersionFlag(t *testing.T) {
+	code, out, _ := runCLI("--version")
+	if code != 0 || out != "leakcheck "+scan.Version+"\n" {
+		t.Fatalf("code=%d out=%q", code, out)
 	}
 }
 
@@ -272,9 +261,8 @@ func TestTextOutputDefault(t *testing.T) {
 		t.Fatalf("text output leaked the key or emitted color to a buffer:\n%s", out)
 	}
 	for _, want := range []string{
-		"WORKING TREE (1 finding)", "deploy.sh", "line 1 · [critical] GitHub token", "ghp_",
-		"Revoke:  https://github.com/settings/tokens",
-		"1 key in 1 file. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate.",
+		"CRITICAL  GitHub token", "deploy.sh:1", "ghp_",
+		"revoke: https://github.com/settings/tokens", "1 key in 1 file.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("text output missing %q\n%s", want, out)
@@ -343,7 +331,7 @@ func TestHookBlocksCommitEndToEnd(t *testing.T) {
 	if err == nil {
 		t.Fatalf("git commit with a staged key succeeded; hook did not block it:\n%s", outBytes)
 	}
-	if !strings.Contains(string(outBytes), "leakcheck: possible secret in staged changes") {
+	if !strings.Contains(string(outBytes), "leakcheck: commit blocked") {
 		t.Fatalf("commit failed but not because of leakcheck:\n%s", outBytes)
 	}
 	if count := gitTest(t, repo, "rev-list", "--count", "HEAD"); count != "1" {

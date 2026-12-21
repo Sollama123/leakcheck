@@ -24,10 +24,14 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test ./...
-      - name: Cross-build (linux, macOS, Windows; CGO off)
-        run: |
-          mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -o dist/leakcheck-linux-amd64 .
-          CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -o dist/leakcheck-darwin-arm64 .
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o dist/leakcheck-windows-amd64.exe .
-          ls -l dist
+      - name: Release build (every platform, checksums)
+        run: scripts/build-release.sh v0.0.0-ci dist
+
+  action:
+    name: the GitHub Action scans this repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./

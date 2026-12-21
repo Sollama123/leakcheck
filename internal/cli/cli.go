@@ -15,28 +15,41 @@ import (
 	"github.com/Sollama123/leakcheck/internal/scan"
 )
 
-const usageText = `leakcheck — find leaked API keys before you push
+const usageText = `leakcheck: find leaked API keys before you push. Offline; keys are always masked.
 
 Usage:
-  leakcheck [flags] [path]
+  leakcheck [flags] [folder or file]
 
-Scans the working tree, staged changes and all of git history for known key
-formats, then prints the masked key, where it is and the page to revoke it.
-No network, no account, no telemetry.
+Just run "leakcheck" in your project. It checks your files (tracked and new, not
+ignored ones), staged changes and all of git history.
+
+Common:
+  leakcheck                              check everything
+  leakcheck --staged                     check only what you are about to commit
+  leakcheck --install-hook               check every commit automatically
+  leakcheck --json -o .leakcheck-baseline.json
+  leakcheck --baseline .leakcheck-baseline.json
+                                         accept today's findings, report new ones
 
 Flags:
-  --staged           scan only staged changes (needs git)
-  --no-history       skip git history
-  --json             print the report as JSON
-  --html             print a self-contained HTML report (use -o to write a file)
-  -o file            write --html or --json output to file
+  --staged           only staged changes
+  --no-history       skip git history (faster)
+  --json             JSON report
+  --sarif            SARIF 2.1.0 report (GitHub code scanning)
+  -o file            write the --json or --sarif report to a file
+  --baseline file    hide findings recorded in a saved --json report
   --quiet            print nothing; exit code only
-  --patterns         list patterns and revoke links
-  --install-hook     install the pre-commit hook (blocks staged secrets)
-  --uninstall-hook   remove the leakcheck pre-commit block
+  --patterns         list what is detected and where to revoke it
+  --install-hook     add the git pre-commit hook (never overwrites yours)
+  --uninstall-hook   remove it
+  --version          print the version
   -h, --help         show this help
 
-Exit codes: 0 clean · 1 findings · 2 error
+False alarms:
+  put a  leakcheck:allow  comment on the line, or list paths in .leakcheckignore
+  (gitignore syntax) at the folder you scan.
+
+Exit codes: 0 clean, 1 findings, 2 error
 `
 
 // Run executes leakcheck with args (without the program name) and returns the
@@ -49,32 +62,46 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	staged := fs.Bool("staged", false, "")
 	noHistory := fs.Bool("no-history", false, "")
 	jsonOut := fs.Bool("json", false, "")
-	htmlOut := fs.Bool("html", false, "")
+	sarifOut := fs.Bool("sarif", false, "")
+	baseline := fs.String("baseline", "", "")
+	version := fs.Bool("version", false, "")
 	outPath := fs.String("o", "", "")
 	quiet := fs.Bool("quiet", false, "")
 	listPatterns := fs.Bool("patterns", false, "")
 	installHook := fs.Bool("install-hook", false, "")
 	uninstallHook := fs.Bool("uninstall-hook", false, "")
 
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprint(stdout, usageText)
-			return 0
+	// Accept flags after the path too: "leakcheck . --json".
+	var paths []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				fmt.Fprint(stdout, usageText)
+				return 0
+			}
+			fmt.Fprintln(stderr, "leakcheck: see leakcheck --help")
+			return 2
 		}
-		fmt.Fprint(stderr, usageText)
+		if fs.NArg() == 0 {
+			break
+		}
+		paths = append(paths, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	if *version {
+		fmt.Fprintln(stdout, "leakcheck "+scan.Version)
+		return 0
+	}
+	if len(paths) > 1 {
+		fmt.Fprintln(stderr, "leakcheck: give one folder or file, not several")
 		return 2
 	}
-	if fs.NArg() > 1 {
-		fmt.Fprintln(stderr, "leakcheck: too many arguments")
-		fmt.Fprint(stderr, usageText)
+	if *jsonOut && *sarifOut {
+		fmt.Fprintln(stderr, "leakcheck: choose one of --json or --sarif, not both")
 		return 2
 	}
-	if *jsonOut && *htmlOut {
-		fmt.Fprintln(stderr, "leakcheck: choose one of --json or --html, not both")
-		return 2
-	}
-	if *outPath != "" && !*jsonOut && !*htmlOut {
-		fmt.Fprintln(stderr, "leakcheck: -o needs --html or --json")
+	if *outPath != "" && !*jsonOut && !*sarifOut {
+		fmt.Fprintln(stderr, "leakcheck: -o needs --json or --sarif")
 		return 2
 	}
 	if *installHook && *uninstallHook {
@@ -90,8 +117,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	path := "."
-	if fs.NArg() == 1 {
-		path = fs.Arg(0)
+	if len(paths) == 1 {
+		path = paths[0]
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -118,19 +145,19 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	report, err := scan.Run(scan.Options{Path: abs, Staged: *staged, NoHistory: *noHistory})
+	report, err := scan.Run(scan.Options{Path: abs, Staged: *staged, NoHistory: *noHistory, Baseline: *baseline})
 	if err != nil {
 		fmt.Fprintf(stderr, "leakcheck: %v\n", err)
 		return 2
 	}
 
-	if !*quiet {
+	if !*quiet || *outPath != "" {
 		var buf bytes.Buffer
 		switch {
 		case *jsonOut:
 			err = output.RenderJSON(&buf, report)
-		case *htmlOut:
-			err = output.RenderHTML(&buf, report)
+		case *sarifOut:
+			err = output.RenderSARIF(&buf, report)
 		default:
 			err = output.RenderText(&buf, report, wantColor(stdout))
 		}

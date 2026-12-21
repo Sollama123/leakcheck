@@ -27,14 +27,12 @@ func sampleReport() *scan.Report {
 			{
 				Pattern: "openrouter", Description: "OpenRouter API key", Severity: "critical",
 				Masked: "sk-or-v1…a3f2", Source: "tree", Path: "config.js", Line: 3,
-				Context:   `const key = "sk-or-v1…a3f2";`,
 				RevokeURL: "https://openrouter.ai/settings/keys",
 			},
 			{
 				Pattern: "openai-legacy", Description: "OpenAI-style legacy sk- key", Severity: "high",
 				Masked: "sk-AbCd…9zYx", Source: "history", Path: "old.js", Line: 1,
 				Commit: "9f2c1ab8e4d5c6b7a8f9e0d1c2b3a4f5e6d7c8b9", Date: "2026-12-18T10:11:12-05:00",
-				Context:   `const old = "sk-AbCd…9zYx";`,
 				RevokeURL: "https://platform.openai.com/api-keys",
 				Advice:    "If this key belongs to another provider, revoke it there.",
 			},
@@ -67,91 +65,64 @@ func renderText(t *testing.T, r *scan.Report, color bool) string {
 	return buf.String()
 }
 
-func TestRenderTextGroupsAndIncludesRevoke(t *testing.T) {
+func TestRenderTextShowsLocationsAndNextSteps(t *testing.T) {
 	out := renderText(t, sampleReport(), false)
 	for _, want := range []string{
-		"leakcheck · /Users/sam/demo-app",
-		"42 files scanned · 7 commits scanned · working tree + git history",
-		"skipped 2 binary, 1 over 2 MB",
-		"WORKING TREE (1 finding)",
-		"\n  config.js\n",
-		"line 3 · [critical] OpenRouter API key",
-		"key      sk-or-v1…a3f2",
-		`context  const key = "sk-or-v1…a3f2";`,
-		"Revoke:  https://openrouter.ai/settings/keys",
-		"GIT HISTORY (1 finding)",
-		"commit 9f2c1ab · 2026-12-18",
-		"old.js:1 · [high] OpenAI-style legacy sk- key",
-		"key      sk-AbCd…9zYx",
-		"Revoke:  https://platform.openai.com/api-keys",
-		"Advice   If this key belongs to another provider, revoke it there.",
-		"2 keys in 2 files. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate.",
+		"leakcheck /Users/sam/demo-app",
+		"42 files · 7 commits · files + staged + git history",
+		"note: skipped 2 binary, 1 too large",
+		"CRITICAL  OpenRouter API key  sk-or-v1…a3f2",
+		"  config.js:3  not committed",
+		"revoke: https://openrouter.ai/settings/keys",
+		"old.js:1  deleted, but still in history: 9f2c1ab 2026-12-18",
+		"how:    If this key belongs to another provider, revoke it there.",
+		"2 keys in 2 files.",
+		"git filter-repo",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("text output missing %q\n---\n%s", want, out)
 		}
 	}
-	for _, unwanted := range []string{"STAGED CHANGES", "\x1b[", "sk-or-v1-8f3a1c9d"} {
-		if strings.Contains(out, unwanted) {
-			t.Errorf("text output should not contain %q\n---\n%s", unwanted, out)
-		}
+	if strings.Contains(out, "\x1b[") {
+		t.Errorf("color in non-color output")
 	}
 }
 
 func TestRenderTextCleanReport(t *testing.T) {
 	out := renderText(t, cleanReport(), false)
-	if !strings.Contains(out, "0 keys in 0 files. Nothing to revoke.") {
-		t.Fatalf("clean report missing verdict:\n%s", out)
-	}
-	for _, unwanted := range []string{"WORKING TREE", "GIT HISTORY", "STAGED CHANGES", "finding)"} {
-		if strings.Contains(out, unwanted) {
-			t.Errorf("clean report should not have a section: %q\n%s", unwanted, out)
-		}
-	}
-	if strings.Contains(out, "\x1b[") {
-		t.Errorf("color leaked into non-color output")
+	if !strings.Contains(out, "No keys found.") || strings.Contains(out, "Revoke") {
+		t.Fatalf("clean report:\n%s", out)
 	}
 }
 
-func TestRenderTextGroupsSameFileOnce(t *testing.T) {
+func TestRenderTextGroupsOneSecretAndCleansPaths(t *testing.T) {
 	r := cleanReport()
-	r.Findings = []scan.Finding{
-		{Pattern: "openrouter", Description: "OpenRouter API key", Severity: "critical", Masked: "sk-or-v1…aaa1", Source: "tree", Path: "src/a.js", Line: 3, Context: "c1", RevokeURL: "https://openrouter.ai/settings/keys"},
-		{Pattern: "google", Description: "Google API key", Severity: "high", Masked: "AIzaSyAB…bbb2", Source: "tree", Path: "src/a.js", Line: 9, Context: "c2", RevokeURL: "https://console.cloud.google.com/apis/credentials"},
-		{Pattern: "discord-webhook", Description: "Discord webhook URL", Severity: "high", Masked: "https://…cccc", Source: "tree", Path: "src/b.js", Line: 1, Context: "c3", Advice: "Delete the webhook."},
-	}
-	r.Summary = scan.Summary{Keys: 3, Files: 2, Verdict: scan.SummarySentence(3, 2)}
+	f := scan.Finding{Pattern: "discord-webhook", Description: "Discord webhook URL", Severity: "high", Masked: "https://…cccc", Source: "tree", Path: "a\x1b]0;x.js", Line: 1, Advice: "Delete the webhook."}
+	g := f
+	g.Path = "b.js"
+	r.Findings = []scan.Finding{f, g}
 	out := renderText(t, r, false)
-	if n := strings.Count(out, "\n  src/a.js\n"); n != 1 {
-		t.Errorf("src/a.js header should appear once, got %d\n%s", n, out)
+	if strings.Count(out, "Discord webhook URL") != 1 || strings.Count(out, "Delete the webhook.") != 1 {
+		t.Errorf("one secret should print one heading and one remedy:\n%s", out)
 	}
-	if n := strings.Count(out, "\n  src/b.js\n"); n != 1 {
-		t.Errorf("src/b.js header should appear once, got %d\n%s", n, out)
-	}
-	if !strings.Contains(out, "line 9 · [high] Google API key") {
-		t.Errorf("second finding in the same file missing:\n%s", out)
-	}
-	if !strings.Contains(out, "Revoke:  Delete the webhook.") {
-		t.Errorf("advice-only finding should print on the Revoke line:\n%s", out)
-	}
-	if strings.Contains(out, "Advice") {
-		t.Errorf("advice-only finding should not repeat the advice:\n%s", out)
+	if strings.Contains(out, "\x1b") {
+		t.Errorf("control character from a file name reached the terminal: %q", out)
 	}
 }
 
 func TestRenderTextColorAndNotes(t *testing.T) {
 	r := sampleReport()
-	r.HistoryTruncated = true
+	r.Shallow = true
 	out := renderText(t, r, true)
 	if !strings.Contains(out, "\x1b[") {
 		t.Errorf("color=true output has no ANSI escapes")
 	}
 	if !strings.Contains(out, "older commits were NOT checked") {
-		t.Errorf("truncation note missing:\n%s", out)
+		t.Errorf("shallow note missing:\n%s", out)
 	}
 	plain := renderText(t, r, false)
 	if !strings.Contains(plain, "older commits were NOT checked") || strings.Contains(plain, "\x1b[") {
-		t.Errorf("plain truncation output wrong:\n%s", plain)
+		t.Errorf("plain shallow output wrong:\n%s", plain)
 	}
 }
 
@@ -160,15 +131,15 @@ func TestRenderTextStagedMode(t *testing.T) {
 	r.Mode = "staged"
 	r.Findings = []scan.Finding{{
 		Pattern: "slack", Description: "Slack token", Severity: "high", Masked: "xoxb-123…abcd",
-		Source: "staged", Path: "bot.js", Line: 2, Context: "const t = ...", RevokeURL: "https://api.slack.com/apps",
+		Source: "staged", Path: "bot.js", Line: 2, RevokeURL: "https://api.slack.com/apps",
 	}}
 	r.Summary = scan.Summary{Keys: 1, Files: 1, Verdict: scan.SummarySentence(1, 1)}
 	out := renderText(t, r, false)
-	if !strings.Contains(out, "staged changes only") || !strings.Contains(out, "STAGED CHANGES (1 finding)") {
+	if !strings.Contains(out, "staged changes only") || !strings.Contains(out, "bot.js:2  staged") {
 		t.Fatalf("staged text output wrong:\n%s", out)
 	}
-	if strings.Contains(out, "GIT HISTORY") || strings.Contains(out, "WORKING TREE") {
-		t.Fatalf("staged output should not show other sections:\n%s", out)
+	if strings.Contains(out, "history:") {
+		t.Fatalf("staged output should not mention history:\n%s", out)
 	}
 }
 
@@ -186,7 +157,7 @@ func TestRenderJSONStableSchema(t *testing.T) {
 	}
 	topKeys := []string{
 		"schema_version", "tool", "tool_version", "scanned_path", "mode", "repository",
-		"generated_at", "files_scanned", "commits_scanned", "history_truncated",
+		"generated_at", "files_scanned", "commits_scanned", "shallow_clone",
 		"skipped", "findings", "summary",
 	}
 	for _, k := range topKeys {
@@ -194,8 +165,8 @@ func TestRenderJSONStableSchema(t *testing.T) {
 			t.Errorf("JSON missing top-level key %q", k)
 		}
 	}
-	if doc["schema_version"].(float64) != 1 {
-		t.Errorf("schema_version = %v, want 1", doc["schema_version"])
+	if doc["schema_version"].(float64) != 2 {
+		t.Errorf("schema_version = %v, want 2", doc["schema_version"])
 	}
 	findings := doc["findings"].([]any)
 	if len(findings) != 2 {
@@ -204,7 +175,7 @@ func TestRenderJSONStableSchema(t *testing.T) {
 	f0 := findings[0].(map[string]any)
 	for _, k := range []string{
 		"pattern", "description", "severity", "masked", "source", "path", "line",
-		"context", "revoke_url",
+		"fingerprint", "revoke_url",
 	} {
 		if _, ok := f0[k]; !ok {
 			t.Errorf("finding missing key %q", k)
@@ -221,7 +192,7 @@ func TestRenderJSONStableSchema(t *testing.T) {
 	if summary["keys"].(float64) != 2 || summary["files"].(float64) != 2 {
 		t.Errorf("summary = %v", summary)
 	}
-	if !strings.Contains(summary["verdict"].(string), "revoke it, then rotate.") {
+	if !strings.Contains(summary["verdict"].(string), "keys in") {
 		t.Errorf("verdict = %v", summary["verdict"])
 	}
 	if strings.Contains(raw, "sk-or-v1-8f3a") {
@@ -257,79 +228,34 @@ func TestRenderJSONEmptyFindingsIsArrayNotNull(t *testing.T) {
 
 var anchorTag = regexp.MustCompile(`<a [^>]*>.*?</a>`)
 
-func TestRenderHTMLIsSelfContainedAndEscapes(t *testing.T) {
+func TestRenderSARIF(t *testing.T) {
 	r := sampleReport()
-	r.Findings[0].Context = `const x = "<script>alert(1)</script>"; const key = "sk-or-v1…a3f2";`
-	r.Findings[0].Path = `weird & <b>name.js`
-	r.Findings[0].Description = `OpenRouter <key>`
+	r.Findings[0].Path = "my dir/a#b.js"
 	var buf bytes.Buffer
-	if err := RenderHTML(&buf, r); err != nil {
-		t.Fatalf("RenderHTML: %v", err)
-	}
-	doc := buf.String()
-
-	for _, want := range []string{
-		"<!doctype html>",
-		"leakcheck report",
-		"2 leaked keys found",
-		"2 keys in 2 files. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate.",
-		"sk-or-v1…a3f2",
-		`href="https://openrouter.ai/settings/keys"`,
-		`href="https://platform.openai.com/api-keys"`,
-		"weird &amp; &lt;b&gt;name.js",
-		"&lt;script&gt;alert(1)&lt;/script&gt;",
-		"OpenRouter &lt;key&gt;",
-		"GIT HISTORY",
-		"@media print",
-	} {
-		if !strings.Contains(doc, want) {
-			t.Errorf("HTML missing %q", want)
-		}
-	}
-	for _, bad := range []string{
-		"<script", "<link", "src=", "@import", "url(", "<img", "<iframe",
-		"const x = \"<script>",
-	} {
-		if strings.Contains(strings.ToLower(doc), strings.ToLower(bad)) {
-			t.Errorf("HTML must not contain %q", bad)
-		}
-	}
-	// The only absolute URLs may be revoke links the reader can choose to open:
-	// drop the anchors and nothing remote may remain in the document.
-	stripped := anchorTag.ReplaceAllString(doc, "")
-	if strings.Contains(stripped, "http://") || strings.Contains(stripped, "https://") {
-		t.Errorf("HTML references a remote URL outside revoke anchors")
-	}
-	if strings.Contains(doc, "sk-or-v1-8f3a1c9d") {
-		t.Errorf("HTML contains a raw secret")
-	}
-}
-
-func TestRenderHTMLCleanReport(t *testing.T) {
-	var buf bytes.Buffer
-	if err := RenderHTML(&buf, cleanReport()); err != nil {
+	if err := RenderSARIF(&buf, r); err != nil {
 		t.Fatal(err)
 	}
-	doc := buf.String()
-	for _, want := range []string{"No leaked keys found", "0 keys in 0 files. Nothing to revoke.", `class="verdict good"`} {
-		if !strings.Contains(doc, want) {
-			t.Errorf("clean HTML missing %q", want)
+	var doc struct {
+		Version string
+		Runs    []struct {
+			Results []struct {
+				RuleID, Level string
+				Locations     []struct {
+					PhysicalLocation struct {
+						ArtifactLocation struct{ URI string }
+						Region           struct{ StartLine int }
+					}
+				}
+			}
 		}
 	}
-	if strings.Contains(doc, `<article class="finding`) {
-		t.Errorf("clean HTML should have no findings")
-	}
-}
-
-func TestRenderHTMLMentionsTruncation(t *testing.T) {
-	r := sampleReport()
-	r.HistoryTruncated = true
-	var buf bytes.Buffer
-	if err := RenderHTML(&buf, r); err != nil {
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), "older commits were NOT checked") {
-		t.Errorf("truncation note missing from HTML")
+	got := doc.Runs[0].Results
+	loc := got[0].Locations[0].PhysicalLocation
+	if doc.Version != "2.1.0" || len(got) != 2 || got[0].Level != "error" || loc.ArtifactLocation.URI != "my%20dir/a%23b.js" || loc.Region.StartLine != 3 {
+		t.Fatalf("sarif = %s", buf.String())
 	}
 }
 
