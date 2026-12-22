@@ -10,28 +10,63 @@ permissions:
 
 jobs:
   test:
-    name: vet + test (${{ matrix.os }})
+    name: vet + test (${{ matrix.os }}, go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15-intel]
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        go: ["stable"]
+        include:
+          - os: ubuntu-latest
+            go: "1.22.x" # the version go.mod promises
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "stable"
+          go-version: ${{ matrix.go }}
           cache: false
       - run: go vet ./...
       - run: go test ./...
       - name: Release build (every platform, checksums)
+        if: runner.os != 'Windows'
         run: scripts/build-release.sh v0.0.0-ci dist
+
+  oldest-git:
+    name: test (git 2.25)
+    runs-on: ubuntu-latest
+    container: ubuntu:20.04
+    steps:
+      - run: apt-get update -q && apt-get install -qy git ca-certificates
+      - run: git --version | grep -F 'git version 2.25.'
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - run: go test ./...
+
+  fuzz:
+    name: gofmt + short fuzz
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - run: test -z "$(gofmt -l .)"
+      - name: No network code
+        run: "! go list -deps . | grep -xE 'net|net/http|crypto/tls'"
+      - run: go test -run='^$' -fuzz=FuzzPatchHandler -fuzztime=15s -fuzzminimizetime=1s ./internal/scan
+      - run: go test -run='^$' -fuzz=FuzzCompileGlob -fuzztime=15s -fuzzminimizetime=1s ./internal/scan
+      - run: go test -run='^$' -fuzz=FuzzScanLine -fuzztime=15s -fuzzminimizetime=1s ./internal/patterns
 
   action:
     name: the GitHub Action scans this repository
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: ./

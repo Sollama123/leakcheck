@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -50,7 +51,7 @@ func TestInstallIsIdempotentAndExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm()&0o111 == 0 {
+	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o111 == 0 {
 		t.Fatalf("hook is not executable: mode %v", fi.Mode().Perm())
 	}
 	content := string(first)
@@ -238,5 +239,120 @@ func TestSharedHooksPathIsRespectedAndAnnounced(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(shared, "pre-commit")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func writeHook(t *testing.T, binary string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "pre-commit")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+block(binary)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A "go run" build is deleted right away, so its path must not be embedded.
+func TestTemporaryBuildIsNotEmbedded(t *testing.T) {
+	temp := filepath.Join(t.TempDir(), "leakcheck")
+	if err := os.WriteFile(temp, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !throwaway(temp) || !throwaway("/x/go-build12/b001/exe/leakcheck") {
+		t.Error("temporary builds not recognised")
+	}
+	if home := filepath.Join(string(filepath.Separator)+"home", "sam", "go", "bin", "leakcheck"); throwaway(home) {
+		t.Errorf("%s is not temporary", home)
+	}
+	repo := initRepo(t)
+	msg, err := Install(repo) // the test binary is itself a temporary build
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(hookFile(t, repo))
+	if !strings.Contains(msg, "temporary build") || !strings.Contains(msg, "--uninstall-hook") || strings.Contains(string(data), "elif [ -x") {
+		t.Fatalf("msg = %q\n%s", msg, data)
+	}
+	if !strings.Contains(block("/opt/bin/leakcheck"), "elif [ -x '/opt/bin/leakcheck' ]") {
+		t.Fatal("a permanent path should be embedded")
+	}
+}
+
+func TestMissingScannerWarnsAndLetsTheCommitThrough(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh here")
+	}
+	for _, binary := range []string{"", "/nowhere/leakcheck"} {
+		hp := writeHook(t, binary)
+		if out, err := exec.Command(sh, "-n", hp).CombinedOutput(); err != nil {
+			t.Fatalf("sh -n: %v\n%s", err, out)
+		}
+		cmd := exec.Command(sh, hp)
+		cmd.Env = []string{"PATH=" + t.TempDir()}
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "NOT checked") {
+			t.Fatalf("binary %q: err = %v, output = %q", binary, err, out)
+		}
+	}
+}
+
+func TestReinstallMakesTheHookExecutable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no executable bit")
+	}
+	repo := initRepo(t)
+	for i := 0; i < 2; i++ {
+		if _, err := Install(repo); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(hookFile(t, repo))
+		if err != nil || fi.Mode().Perm()&0o111 == 0 {
+			t.Fatalf("install %d: mode %v, err %v", i+1, fi.Mode(), err)
+		}
+		if err := os.Chmod(hookFile(t, repo), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The hook has to land in the file git runs, also from a linked worktree or
+// with a hooks folder inside the repository.
+func TestHookLandsWhereGitRunsIt(t *testing.T) {
+	for _, tc := range []struct{ name, hooksPath string }{{"worktree", ""}, {"relative hooksPath", ".githooks"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := initRepo(t)
+			run(t, repo, "config", "user.email", "leakcheck@example.invalid")
+			run(t, repo, "config", "user.name", "leakcheck test")
+			run(t, repo, "config", "commit.gpgsign", "false")
+			run(t, repo, "commit", "-q", "--allow-empty", "-m", "base")
+			dir := repo
+			if tc.hooksPath != "" {
+				run(t, repo, "config", "core.hooksPath", tc.hooksPath)
+			} else {
+				dir = filepath.Join(t.TempDir(), "wt")
+				run(t, repo, "worktree", "add", "-q", dir)
+			}
+			sub := filepath.Join(dir, "sub")
+			if err := os.Mkdir(sub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if msg, err := Install(sub); err != nil || strings.Contains(msg, "outside this repository") {
+				t.Fatalf("msg = %q, err = %v", msg, err)
+			}
+			// A stand-in scanner that always finds something.
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "leakcheck"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			out, err := exec.Command("git", "-C", dir, "commit", "--allow-empty", "-m", "x").CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "leakcheck: commit blocked") {
+				t.Fatalf("commit was not blocked: %v\n%s", err, out)
+			}
+			if _, err := Uninstall(sub); err != nil {
+				t.Fatal(err)
+			}
+			run(t, dir, "commit", "-q", "--allow-empty", "-m", "x")
+		})
 	}
 }

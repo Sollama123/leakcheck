@@ -30,9 +30,11 @@ func cliTestSecret(prefix string, n int) string {
 	return prefix + string(b)
 }
 
-func runCLI(args ...string) (code int, stdout, stderr string) {
+func runCLI(args ...string) (code int, stdout, stderr string) { return runCLIWith("", args...) }
+
+func runCLIWith(stdin string, args ...string) (code int, stdout, stderr string) {
 	var out, errb bytes.Buffer
-	code = Run(args, &out, &errb)
+	code = Run(args, strings.NewReader(stdin), &out, &errb)
 	return code, out.String(), errb.String()
 }
 
@@ -99,7 +101,7 @@ func TestHelpFlag(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%s exit = %d, want 0", flag, code)
 		}
-		for _, want := range []string{"Usage:", "--staged", "--install-hook", "--sarif", "Exit codes: 0 clean"} {
+		for _, want := range []string{"Usage:", "--staged", "--install-hook", "--sarif", "--html", "--no-color", "Exit codes: 0 clean"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s output missing %q", flag, want)
 			}
@@ -112,9 +114,16 @@ func TestBadFlagCombinationsExit2(t *testing.T) {
 	cases := [][]string{
 		{"--bogus"},
 		{"--json", "--sarif", dir},
+		{"--json", "--html", dir},
+		{dir, "--html", "--sarif"},
+		{dir, "--bogus"},
 		{"-o", filepath.Join(dir, "r.txt"), dir},
 		{"--install-hook", "--uninstall-hook", dir},
 		{dir, dir},
+		{"--github", "sam/app", dir},
+		{"--github", "sam/app", "--staged"},
+		{"--github", "sam/app", "--redact"},
+		{"--github", "not a repo"},
 	}
 	for _, args := range cases {
 		code, _, errOut := runCLI(args...)
@@ -161,7 +170,7 @@ func TestJSONReportExitCodeAndMasking(t *testing.T) {
 	if report.Summary.Keys != 1 || report.Summary.Files != 1 {
 		t.Fatalf("summary = %+v", report.Summary)
 	}
-	if report.Summary.Verdict != "1 key in 1 file." {
+	if report.Summary.Verdict != "1 key in 1 file. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate." {
 		t.Fatalf("verdict = %q", report.Summary.Verdict)
 	}
 
@@ -174,7 +183,7 @@ func TestJSONReportExitCodeAndMasking(t *testing.T) {
 	if !strings.Contains(out, `"findings": []`) {
 		t.Fatalf("clean JSON should have an empty findings array:\n%s", out)
 	}
-	if !strings.Contains(out, "No keys found.") {
+	if !strings.Contains(out, "0 keys in 0 files. Nothing to revoke.") {
 		t.Fatalf("clean JSON missing verdict:\n%s", out)
 	}
 }
@@ -223,6 +232,21 @@ func TestInstallHookOutsideRepoIsExit2(t *testing.T) {
 	}
 }
 
+func TestHTMLWrittenToFileWhenQuiet(t *testing.T) {
+	dir := t.TempDir()
+	rawKey := cliTestSecret("sk-or-v1-", 46)
+	writeFile(t, dir, "x.js", "const key = \""+rawKey+"\";\n")
+	outPath := filepath.Join(t.TempDir(), "report.html")
+	code, out, errOut := runCLI("--quiet", dir, "-o", outPath, "--html")
+	data, err := os.ReadFile(outPath)
+	if code != 1 || out != "" || err != nil {
+		t.Fatalf("exit = %d, stdout = %q, stderr = %s, file: %v", code, out, errOut, err)
+	}
+	if strings.Contains(string(data), rawKey) || !strings.Contains(string(data), "1 leaked key found") {
+		t.Fatalf("bad HTML: %s", data)
+	}
+}
+
 func TestSARIFWrittenToFileWithFlagsAfterPath(t *testing.T) {
 	dir := t.TempDir()
 	rawKey := cliTestSecret("sk-or-v1-", 46)
@@ -262,7 +286,7 @@ func TestTextOutputDefault(t *testing.T) {
 	}
 	for _, want := range []string{
 		"CRITICAL  GitHub token", "deploy.sh:1", "ghp_",
-		"revoke: https://github.com/settings/tokens", "1 key in 1 file.",
+		"revoke: https://github.com/settings/tokens", "1 key in 1 file. If any",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("text output missing %q\n%s", want, out)
@@ -290,7 +314,7 @@ func TestHookBlocksCommitEndToEnd(t *testing.T) {
 		bin += ".exe"
 	}
 	goTool := filepath.Join(runtime.GOROOT(), "bin", "go")
-	build := exec.Command(goTool, "build", "-o", bin, ".")
+	build := exec.Command(goTool, "build", "-buildvcs=false", "-o", bin, ".")
 	build.Dir = moduleRoot
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build failed: %v\n%s", err, out)
@@ -373,5 +397,63 @@ func TestHookBlocksCommitEndToEnd(t *testing.T) {
 	}
 	if out != "" {
 		t.Fatalf("--quiet printed to stdout: %q", out)
+	}
+}
+
+func TestStdinIsCheckedLikeAnEnvFile(t *testing.T) {
+	value := cliTestSecret("", 28)
+	code, out, errOut := runCLIWith("PORT=1\nSESSION_SECRET="+value+"\n", "-")
+	if code != 1 || strings.Contains(out, value) || !strings.Contains(out, "stdin:2") {
+		t.Fatalf("code = %d stderr = %s\n%s", code, errOut, out)
+	}
+	if code, out, _ := runCLIWith("hello\n", "-", "--json"); code != 0 || !strings.Contains(out, `"mode": "text"`) {
+		t.Fatalf("clean: code = %d\n%s", code, out)
+	}
+	if code, _, _ := runCLIWith("", "-", "--staged"); code != 2 {
+		t.Fatalf("- with --staged = %d, want 2", code)
+	}
+}
+
+func TestRedactNeverTouchesTheInput(t *testing.T) {
+	dir := t.TempDir()
+	rawKey := cliTestSecret("sk-or-v1-", 40)
+	writeFile(t, dir, ".env", "A="+rawKey+"\nB=1\n")
+	env := filepath.Join(dir, ".env")
+	code, out, errOut := runCLI(env, "--redact")
+	if code != 0 || strings.Contains(out, rawKey) || !strings.HasSuffix(out, "\nB=1\n") {
+		t.Fatalf("code = %d stderr = %s\n%s", code, errOut, out)
+	}
+	if code, out, _ := runCLIWith("A="+rawKey, "--redact", "-"); code != 0 || strings.Contains(out, rawKey) {
+		t.Fatalf("stdin: code = %d %s", code, out)
+	}
+	for _, args := range [][]string{{"--redact", env, "-o", env}, {"--redact", dir}, {"--redact", env, "--json"}} {
+		if code, _, errOut := runCLI(args...); code != 2 || errOut == "" {
+			t.Errorf("Run(%q) = %d, want 2", args, code)
+		}
+	}
+	if data, _ := os.ReadFile(env); !strings.Contains(string(data), rawKey) {
+		t.Fatal("the input file was changed")
+	}
+}
+
+func TestMCPFlagServes(t *testing.T) {
+	code, out, errOut := runCLIWith(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n", "--mcp")
+	if code != 0 || out != `{"jsonrpc":"2.0","id":1,"result":{}}`+"\n" || errOut != "" {
+		t.Fatalf("code = %d out = %q stderr = %q", code, out, errOut)
+	}
+}
+
+// The changelog and the plugin must match the version being built.
+func TestReleaseFilesMatchVersion(t *testing.T) {
+	plugin, err := os.ReadFile(filepath.Join("..", "..", ".claude-plugin", "plugin.json"))
+	if err != nil || !strings.Contains(string(plugin), `"version": "`+scan.Version+`"`) {
+		t.Errorf("plugin.json is not at %s (%v)", scan.Version, err)
+	}
+	data, err := os.ReadFile(filepath.Join("..", "..", "CHANGELOG.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "\n## ["+scan.Version+"] - ") {
+		t.Fatalf("CHANGELOG.md has no section for %s", scan.Version)
 	}
 }

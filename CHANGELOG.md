@@ -3,6 +3,60 @@
 All notable changes to leakcheck are recorded here. The JSON report shape is
 versioned by `schema_version` (currently `2`).
 
+## [0.2.0] - 2026-12-22
+
+First stable release of the 0.2 line. It also contains everything listed under
+0.2.0-beta.1 below.
+
+### Added
+
+- `--github` scans code that is already on GitHub: `owner/repo`, a URL, an
+  account, or `@me` for all your repositories. Each one is cloned into a private
+  temporary folder, scanned with its history and deleted. Findings link to the
+  line on GitHub, and a repository that could not be scanned is reported. This is
+  the only option that uses the network. Models can use it through MCP too.
+- `--mcp`: an MCP server on stdin and stdout, so AI models can scan a project or
+  check text before writing it. Read-only, no port, keys always masked. It speaks
+  the stateless 2026-07-28 protocol and the older handshake versions.
+- A skill for AI models (`skills/leakcheck`) and a Claude Code plugin that
+  installs the skill and the MCP server together.
+- `leakcheck -` checks standard input: `git diff | leakcheck -`.
+- `--redact` prints a file or standard input with its keys masked, for sharing a
+  log or reading a `.env`.
+- `--since REV` checks only the commits that REV does not have, for a push or a
+  pull request.
+- Rules for Cloudflare and Notion tokens.
+- `--html` is back as a new report: totals first, links to each section, one
+  card per key with every location, and the next steps. One file, no scripts,
+  no requests, light and dark, readable on a phone and in print.
+- `--no-color`.
+- `.leakcheckignore` understands backslash escapes (`\#file`, `\!file`, `\*`).
+- Passwords containing `:` are found in connection URLs.
+
+### Changed
+
+- The verdict is the 0.1.0 sentence again: "N keys in M files. If any of these
+  was ever pushed or shared, treat it as leaked: revoke it, then rotate." and
+  "0 keys in 0 files. Nothing to revoke." when clean. This also changes
+  `summary.verdict` in JSON; `schema_version` stays 2.
+- Git 2.25 is enough for history scans (was 2.31). CI runs the tests on it.
+- `--install-hook` says what the hook does and how to undo it.
+- `--patterns` prints the revoke link and advice on their own lines. Advice is
+  shorter, so reports fit 80 columns.
+
+### Fixed
+
+- In a partial clone, git downloaded the missing history during a scan. leakcheck
+  now blocks that and says what to do.
+- `.leakcheckignore` patterns with non-ASCII characters never matched.
+- An invalid character class in `.leakcheckignore` stopped every scan.
+- Installing the hook from `go run` or a temporary build stored a path that was
+  about to disappear.
+- Reinstalling the hook did not make it executable again, so git skipped it.
+- `files_scanned` counted ignored files in staged scans.
+- A file over the size limit was counted again for every commit that changed it.
+- A removed line over the size limit shifted later line numbers.
+
 ## [0.2.0-beta.1] - 2026-12-22
 
 ### Changed

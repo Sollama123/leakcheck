@@ -2,7 +2,7 @@
 package scan
 
 // Version is the leakcheck release version; release builds stamp the tag over it.
-var Version = "0.2.0-beta.1"
+var Version = "0.2.0"
 
 // SchemaVersion identifies the JSON report shape. Bump it only for breaking changes.
 const SchemaVersion = 2
@@ -17,6 +17,7 @@ type Options struct {
 	Path         string
 	Staged       bool
 	NoHistory    bool
+	Since        string // only commits on HEAD that this revision does not have
 	Baseline     string // a saved JSON report; its findings are not reported again
 	MaxFileBytes int64
 }
@@ -28,9 +29,12 @@ type Report struct {
 	Tool           string    `json:"tool"`
 	ToolVersion    string    `json:"tool_version"`
 	ScannedPath    string    `json:"scanned_path"`
-	Mode           string    `json:"mode"` // "tree", "tree+history" or "staged"
+	Mode           string    `json:"mode"` // "tree", "tree+history", "staged", "since", "github" or "text"
+	Since          string    `json:"since,omitempty"`
 	Repository     bool      `json:"repository"`
-	Shallow        bool      `json:"shallow_clone"` // older history is not there to scan
+	Repositories   []string  `json:"repositories,omitempty"`      // scanned with GitHub
+	RepoErrors     []string  `json:"repository_errors,omitempty"` // and what could not be
+	Shallow        bool      `json:"shallow_clone"`               // older history is not there to scan
 	GeneratedAt    string    `json:"generated_at"`
 	FilesScanned   int       `json:"files_scanned"`
 	CommitsScanned int       `json:"commits_scanned"`
@@ -38,6 +42,17 @@ type Report struct {
 	Baselined      int       `json:"baselined"`
 	Findings       []Finding `json:"findings"`
 	Summary        Summary   `json:"summary"`
+
+	large map[string]bool // paths behind Skipped.Large
+}
+
+// skipLarge counts a file once, however many scans or commits skip it.
+func (r *Report) skipLarge(path string) {
+	if r.large == nil {
+		r.large = map[string]bool{}
+	}
+	r.large[path] = true
+	r.Skipped.Large = len(r.large)
 }
 
 // Skipped counts what was not read.
@@ -67,6 +82,7 @@ type Finding struct {
 	Line        int    `json:"line"`
 	Commit      string `json:"commit,omitempty"` // oldest commit that added it
 	Date        string `json:"date,omitempty"`
+	URL         string `json:"url,omitempty"` // the line on GitHub
 	RevokeURL   string `json:"revoke_url"`
 	Advice      string `json:"advice,omitempty"`
 

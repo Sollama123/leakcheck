@@ -37,10 +37,16 @@ func Run(opts Options) (*Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", opts.Path, err)
 	}
+	if opts.Since != "" && (opts.Staged || opts.NoHistory) {
+		return nil, errors.New("since looks only at commits: use it without staged or no-history")
+	}
 	root, only := target, ""
 	if !fi.IsDir() {
 		if opts.Staged {
 			return nil, fmt.Errorf("--staged takes a folder, not a file: %s", opts.Path)
+		}
+		if opts.Since != "" {
+			return nil, fmt.Errorf("--since takes a folder, not a file: %s", opts.Path)
 		}
 		root, only = filepath.Dir(target), filepath.Base(target)
 	}
@@ -56,19 +62,18 @@ func Run(opts Options) (*Report, error) {
 			return nil, err
 		}
 	}
-	r := &Report{
-		SchemaVersion: SchemaVersion,
-		Tool:          "leakcheck",
-		ToolVersion:   Version,
-		ScannedPath:   redactPath(abs),
-		Mode:          "tree",
-		Repository:    repo,
-		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
-		Findings:      []Finding{},
-	}
+	r := newReport("tree", redactPath(abs))
+	r.Repository, r.Since = repo, opts.Since
 
 	var found []Finding // tree first, then staged, then history newest to oldest
-	if !opts.Staged {
+	if (opts.Staged || opts.Since != "") && !repo {
+		flag := "--staged"
+		if opts.Since != "" {
+			flag = "--since"
+		}
+		return nil, fmt.Errorf("not a git repository: %s (%s needs git)", abs, flag)
+	}
+	if !opts.Staged && opts.Since == "" {
 		var files []string
 		if only != "" {
 			files = []string{only}
@@ -76,13 +81,16 @@ func Run(opts Options) (*Report, error) {
 			return nil, err
 		}
 		found = scanTree(root, files, ig, opts.MaxFileBytes, r)
-	} else if !repo {
-		return nil, fmt.Errorf("not a git repository: %s (--staged needs git)", abs)
 	}
 
 	// A secret can be in the index after it has left the working tree, so the
 	// default scan reads staged changes too.
-	if repo {
+	if opts.Since != "" {
+		r.Mode = "since"
+		if r.FilesScanned, err = scanHistory(root, ig, r, &found); err != nil {
+			return nil, err
+		}
+	} else if repo {
 		files, err := scanStaged(root, ig, r, &found)
 		if err != nil {
 			return nil, err
@@ -91,7 +99,7 @@ func Run(opts Options) (*Report, error) {
 			r.Mode, r.FilesScanned = "staged", files
 		} else if !opts.NoHistory {
 			r.Mode = "tree+history"
-			if err := scanHistory(root, ig, r, &found); err != nil {
+			if _, err := scanHistory(root, ig, r, &found); err != nil {
 				return nil, err
 			}
 		}
@@ -103,6 +111,34 @@ func Run(opts Options) (*Report, error) {
 	}
 	r.finish(found, baseline)
 	return r, nil
+}
+
+// Text checks text that is not in a file, such as standard input. Values need
+// no quotes, as in a .env file, because it may be one.
+func Text(data []byte, name string) *Report {
+	r := newReport("text", name)
+	r.FilesScanned = 1
+	found := scanText(string(decodeUTF16(data)), ".env", "tree", "", "", 1)
+	for i := range found {
+		found[i].Path = name
+	}
+	r.finish(found, nil)
+	return r
+}
+
+// Redact returns data as text with every key it recognises masked.
+func Redact(data []byte) string { return patterns.Redact(string(decodeUTF16(data))) }
+
+func newReport(mode, path string) *Report {
+	return &Report{
+		SchemaVersion: SchemaVersion,
+		Tool:          "leakcheck",
+		ToolVersion:   Version,
+		ScannedPath:   path,
+		Mode:          mode,
+		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
+		Findings:      []Finding{},
+	}
 }
 
 // finish merges repeats of a secret in a file into one finding, drops
@@ -149,8 +185,8 @@ func (r *Report) finish(found []Finding, baseline map[string]bool) {
 			r.Baselined++
 			continue
 		}
-		f.Path = redactPath(f.Path)
 		keys[f.secret], files[f.Path] = true, true
+		f.Path = redactPath(f.Path)
 		r.Findings = append(r.Findings, f)
 	}
 	r.Summary = Summary{Keys: len(keys), Files: len(files), Verdict: SummarySentence(len(keys), len(files))}
@@ -200,12 +236,13 @@ func loadBaseline(path string) (map[string]bool, error) {
 	return known, nil
 }
 
-// SummarySentence is the one-line verdict shown at the end of every report.
+// SummarySentence is the one-line verdict in every report. Its wording is a
+// promise to users and scripts: do not change it.
 func SummarySentence(keys, files int) string {
 	if keys == 0 {
-		return "No keys found."
+		return "0 keys in 0 files. Nothing to revoke."
 	}
-	return fmt.Sprintf("%d %s in %d %s.", keys, plural("key", "keys", keys), files, plural("file", "files", files))
+	return fmt.Sprintf("%d %s in %d %s. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate.", keys, plural("key", "keys", keys), files, plural("file", "files", files))
 }
 
 func plural(one, many string, n int) string {

@@ -1,4 +1,4 @@
-// Package output renders a scan.Report as human text, JSON or SARIF.
+// Package output renders a scan.Report as human text, JSON, HTML or SARIF.
 package output
 
 import (
@@ -29,55 +29,82 @@ func RenderText(w io.Writer, r *scan.Report, color bool) error {
 		fmt.Fprintln(bw, style(color, "33", "note: "+note))
 	}
 
-	inHistory := false
-	for i, f := range r.Findings {
-		// Findings for one secret are adjacent; head each group once.
-		if i == 0 || !f.SameKey(r.Findings[i-1]) {
-			fmt.Fprintf(bw, "\n%s  %s  %s\n", style(color, severityColor(f.Severity), strings.ToUpper(f.Severity)), bold(f.Description), f.Masked)
+	for _, key := range byKey(r.Findings) {
+		f := key[0]
+		fmt.Fprintf(bw, "\n%s  %s  %s\n", style(color, severityColor(f.Severity), strings.ToUpper(f.Severity)), bold(f.Description), f.Masked)
+		for _, f := range key {
+			fmt.Fprintf(bw, "  %s:%d", clean(f.Path), f.Line)
+			if where := whereLabel(r, f); where != "" {
+				fmt.Fprintf(bw, "  %s", dim(where))
+			}
+			fmt.Fprintln(bw)
 		}
-		where := ""
-		switch {
-		case f.Source == "history":
-			where = "deleted, but still in history: " + commitLabel(f)
-		case f.Commit != "":
-			where = "also in history: " + commitLabel(f)
-		case f.Source == "staged":
-			where = "staged"
-		case r.Mode == "tree+history":
-			where = "not committed"
-		}
-		inHistory = inHistory || f.Commit != ""
-		fmt.Fprintf(bw, "  %s:%d", clean(f.Path), f.Line)
-		if where != "" {
-			fmt.Fprintf(bw, "  %s", dim(where))
-		}
-		fmt.Fprintln(bw)
-		// Print how to revoke after the group's last location.
-		if i+1 < len(r.Findings) && r.Findings[i+1].SameKey(f) {
-			continue
-		}
-		if f.RevokeURL != "" {
-			fmt.Fprintf(bw, "  %s %s\n", dim("revoke:"), f.RevokeURL)
-		}
-		if f.Advice != "" {
-			fmt.Fprintf(bw, "  %s %s\n", dim("how:   "), f.Advice)
-		}
+		writeRemedy(bw, dim, f.RevokeURL, f.Advice)
 	}
 
-	if len(r.Findings) == 0 {
-		fmt.Fprintf(bw, "\n%s\n", style(color, "1;32", r.Summary.Verdict))
-	} else {
-		fmt.Fprintf(bw, "\n%s\n", style(color, "1;31", r.Summary.Verdict))
-		steps := []string{"Revoke each key. Deleting the line does not undo a leak.", "Move the new key into an environment variable or an ignored file."}
-		if inHistory {
-			steps = append(steps, "Then clean git history (git filter-repo, or BFG) and force-push.")
-		}
-		for i, s := range steps {
+	verdictColor := "1;32"
+	if len(r.Findings) > 0 {
+		verdictColor = "1;31"
+	}
+	fmt.Fprintf(bw, "\n%s\n", style(color, verdictColor, r.Summary.Verdict))
+	if len(r.Findings) > 0 {
+		for i, s := range nextSteps(r) {
 			fmt.Fprintf(bw, "  %d. %s\n", i+1, s)
 		}
-		fmt.Fprintln(bw, dim("False alarm? Add a leakcheck:allow comment on the line, or see leakcheck --help."))
+		fmt.Fprintln(bw, dim(falseAlarm))
 	}
 	return bw.Flush()
+}
+
+const falseAlarm = "False alarm? Add leakcheck:allow on that line or list it in .leakcheckignore."
+
+// byKey splits findings into one group per secret; those are adjacent.
+func byKey(findings []scan.Finding) [][]scan.Finding {
+	var out [][]scan.Finding
+	for i, f := range findings {
+		if i == 0 || !f.SameKey(findings[i-1]) {
+			out = append(out, nil)
+		}
+		out[len(out)-1] = append(out[len(out)-1], f)
+	}
+	return out
+}
+
+func whereLabel(r *scan.Report, f scan.Finding) string {
+	switch {
+	case r.Mode == "since":
+		return "added in " + commitLabel(f)
+	case r.Mode == "github" && f.Source == "history":
+		return "in history or on another branch: " + commitLabel(f)
+	case f.Source == "history":
+		return "deleted, but still in history: " + commitLabel(f)
+	case f.Commit != "":
+		return "also in history: " + commitLabel(f)
+	case f.Source == "staged":
+		return "staged"
+	case r.Mode == "tree+history":
+		return "not committed"
+	}
+	return ""
+}
+
+func nextSteps(r *scan.Report) []string {
+	steps := []string{"Revoke each key. Deleting the line does not undo a leak.", "Move the new key into an environment variable or an ignored file."}
+	for _, f := range r.Findings {
+		if f.Commit != "" {
+			return append(steps, "Then clean git history (git filter-repo, or BFG) and force-push.")
+		}
+	}
+	return steps
+}
+
+func writeRemedy(w io.Writer, dim func(string) string, url, advice string) {
+	if url != "" {
+		fmt.Fprintf(w, "  %s %s\n", dim("revoke:"), url)
+	}
+	if advice != "" {
+		fmt.Fprintf(w, "  %s %s\n", dim("how:   "), advice)
+	}
 }
 
 func commitLabel(f scan.Finding) string {
@@ -94,6 +121,9 @@ func commitLabel(f scan.Finding) string {
 // notes lists what the scan could not check.
 func notes(r *scan.Report) []string {
 	var out []string
+	for _, e := range r.RepoErrors {
+		out = append(out, "NOT scanned: "+clean(e))
+	}
 	if r.Shallow {
 		out = append(out, "shallow clone, older commits were NOT checked (git fetch --unshallow)")
 	}
@@ -127,6 +157,12 @@ func clean(s string) string {
 
 func modePhrase(r *scan.Report) string {
 	switch {
+	case r.Mode == "text":
+		return "text only"
+	case r.Mode == "github":
+		return fmt.Sprintf("%d GitHub %s", len(r.Repositories), plural("repository", "repositories", len(r.Repositories)))
+	case r.Mode == "since":
+		return "commits since " + clean(r.Since)
 	case r.Mode == "staged":
 		return "staged changes only"
 	case r.Mode == "tree+history":
@@ -168,14 +204,10 @@ func plural(one, many string, n int) string {
 // RenderPatterns lists every pattern with its severity and revoke/rotate target.
 func RenderPatterns(w io.Writer) error {
 	bw := bufio.NewWriter(w)
-	fmt.Fprintln(bw, "id · severity · what it finds · where to revoke")
-	fmt.Fprintln(bw)
+	plain := func(s string) string { return s }
 	for _, p := range patterns.Table {
-		target := p.RevokeURL
-		if target == "" {
-			target = p.Advice
-		}
-		fmt.Fprintf(bw, "%-22s %-9s %-46s %s\n", p.ID, p.Severity, p.Description, target)
+		fmt.Fprintf(bw, "%s · %s · %s\n", p.ID, p.Severity, p.Description)
+		writeRemedy(bw, plain, p.RevokeURL, p.Advice)
 	}
 	return bw.Flush()
 }
