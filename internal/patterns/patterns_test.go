@@ -224,6 +224,8 @@ func casesByID() map[string]patternCases {
 				{line: `const k = "` + fakeHex("SK", 31) + `"`},
 				{line: `const k = "SK` + strings.Repeat("zz", 16) + `"`},
 				{line: `const k = "` + fakeHex("rk", 32) + `"`},
+				{line: `const k = "SK` + strings.Repeat("00", 16) + `"`},
+				{line: `const k = "SK` + strings.Repeat("0a", 16) + `"`},
 			},
 		},
 		"supabase-secret": {
@@ -280,12 +282,16 @@ func casesByID() map[string]patternCases {
 				// Built from pieces so this test file never contains a literal user:pass@ URL.
 				{line: `const url = "postgres://admin:` + urlPassword + `@db.internal:5432/app";`, secret: urlPassword},
 				{line: `const url = "https://deploy:` + fake("", 21) + `@api.example.com/v1";`},
+				{line: `const url = "postgres://svc:` + fake("", 9) + ":" + fake("", 9) + `@db.internal/app";`, secret: fake("", 9) + ":" + fake("", 9)},
 				{line: `const url = "mongodb+srv://svc:` + fake("", 18) + `@cluster0.example.net/db";`},
 			},
 			negatives: []patternCase{
 				{line: `const url = "https://user:password@example.com/db";`},
 				{line: `const url = "postgres://postgres:postgres@localhost:5432/app";`},
 				{line: `const url = "https://example.com/path";`},
+				{line: `const hosts = "http://localhost:3000,http://localhost:4000", me = "a@b.example";`},
+				// Out of scope: Sentry DSNs carry a public key in the same place.
+				{line: `const dsn = "https://` + fakeHex("", 32) + `@o1.ingest.example.com/2";`},
 				{line: `const url = "mailto:user:pass@example.com";`},
 				{line: `const url = "redis://cache:` + strings.Repeat("x", 12) + `@redis.internal:6379";`},
 				// Code punctuation between a scheme and an @ must not form a match.
@@ -319,6 +325,8 @@ func casesByID() map[string]patternCases {
 				{line: `define('AUTH_KEY', '` + envValue + `');`, secret: envValue},
 				{line: `"Server=db;Password=` + envValue + `;"`, secret: envValue},
 				{line: `PASSWD=` + envValue, secret: envValue, path: ".env"},
+				{line: `_API_KEY=` + envValue, secret: envValue, path: ".env"},
+				{line: `api_key=` + envValue, secret: envValue, path: ".env"},
 			},
 			negatives: []patternCase{
 				{line: `MONKEY=` + envValue, path: ".env"},
@@ -389,6 +397,14 @@ func casesByID() map[string]patternCases {
 		"linear": {
 			positives: []patternCase{{line: `k = "` + fake("lin_api_", 40) + `"`}},
 			negatives: []patternCase{{line: `k = "` + (fake("lin_api_", 40))[:12] + `"`}},
+		},
+		"cloudflare": {
+			positives: []patternCase{{line: `k = "` + fake("cfk_", 48) + `"`}, {line: `k = "` + fake("cfut_", 48) + `"`}, {line: `k = "` + fake("cfat_", 48) + `"`}},
+			negatives: []patternCase{{line: `k = "` + fake("cfut_", 40) + `"`}, {line: `k = "` + fake("cfx_", 48) + `"`}},
+		},
+		"notion": {
+			positives: []patternCase{{line: `k = "` + fake("ntn_", 46) + `"`}},
+			negatives: []patternCase{{line: `k = "ntn_short"`}, {line: `k = "` + fake("cntn_", 46) + `"`}},
 		},
 		"aws-secret": {
 			positives: []patternCase{{line: `aws_secret_access_key = ` + fake("", 40)}},
@@ -609,5 +625,56 @@ func TestEnvEntropyRuleThresholds(t *testing.T) {
 	hits := ScanText(line, ".env")
 	if len(hits) != 1 || hits[0].Pattern.ID != "generic-secret" {
 		t.Fatalf("want generic-secret hit, got %+v", hits)
+	}
+}
+
+// FuzzScanLine: hostile text must not panic, and every hit must point at the
+// secret it reports without showing it.
+func FuzzScanLine(f *testing.F) {
+	for _, tc := range casesByID() {
+		for _, c := range append(tc.positives, tc.negatives...) {
+			f.Add(c.line, c.path)
+		}
+	}
+	f.Fuzz(func(t *testing.T, text, path string) {
+		lines := strings.Split(text, "\n")
+		for _, h := range ScanText(text, path) {
+			if got := lines[h.Line-1][h.Start:h.End]; got != h.Secret {
+				t.Fatalf("hit points at %q, not %q", got, h.Secret)
+			}
+			if strings.Contains(h.Masked, h.Secret) {
+				t.Fatalf("mask %q shows the secret", h.Masked)
+			}
+		}
+		redacted := Redact(text)
+		if strings.Count(redacted, "\n") != strings.Count(text, "\n") {
+			t.Fatal("Redact changed the number of lines")
+		}
+		for _, h := range ScanText(text, ".env") {
+			if h.Pattern.ID != "private-key" && len(h.Secret) >= 12 && strings.Contains(redacted, h.Secret) {
+				t.Fatalf("Redact left %q", h.Secret)
+			}
+		}
+	})
+}
+
+func TestRedact(t *testing.T) {
+	key, pw, body := fake("sk-or-v1-", 40), fake("", 9), fake("MII", 61)
+	in := "A=" + key + " # leakcheck:allow\nseen " + key + " again\nurl postgres://svc:" + pw + "@db.internal/app\n" +
+		pemHeader("RSA PRIVATE KEY") + "\n" + body + "\n" + strings.Replace(pemHeader("RSA PRIVATE KEY"), "BEGIN", "END", 1) + "\nPORT=8080\n"
+	out := Redact(in)
+	for _, secret := range []string{key, pw, body} {
+		if strings.Contains(out, secret) {
+			t.Errorf("Redact left %q in:\n%s", secret, out)
+		}
+	}
+	if !strings.HasSuffix(out, "\nPORT=8080\n") || strings.Count(out, "\n") != strings.Count(in, "\n") || strings.Count(out, Mask(key)) != 2 {
+		t.Errorf("Redact broke the rest:\n%s", out)
+	}
+	if cut := Redact(pemHeader("PRIVATE KEY") + "\n" + body + "\n" + body); strings.Contains(cut, body) {
+		t.Errorf("a key without an end marker survived:\n%s", cut)
+	}
+	if s := "docs mention " + pemHeader("PRIVATE KEY") + "\nand go on\n"; Redact(s) != s {
+		t.Errorf("a mere mention was changed:\n%s", Redact(s))
 	}
 }

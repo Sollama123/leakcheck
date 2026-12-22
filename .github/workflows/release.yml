@@ -8,16 +8,19 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
       - run: go test ./...
       - run: scripts/build-release.sh "$GITHUB_REF_NAME" dist
       - env:
           GH_TOKEN: ${{ github.token }}
+        # The notes are the tag's CHANGELOG section; a tag without one fails.
         # A tag with a suffix (v1.0.0-beta.1) is a pre-release, never "Latest".
         run: |
-          flags=(--verify-tag --generate-notes)
+          awk -v head="## [${GITHUB_REF_NAME#v}]" '/^## /{on = index($0, head) == 1; next} on' CHANGELOG.md > notes.md
+          grep -q . notes.md
+          flags=(--verify-tag --notes-file notes.md)
           case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease --latest=false) ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* "${flags[@]}"

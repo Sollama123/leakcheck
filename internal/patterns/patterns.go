@@ -66,7 +66,7 @@ var Table = []Pattern{
 		Severity:    SeverityHigh,
 		Regex:       regexp.MustCompile(`\bsk-[A-Za-z0-9]{20,}\b`),
 		RevokeURL:   "https://platform.openai.com/api-keys",
-		Advice:      "If this key belongs to another provider, revoke it in that provider's dashboard instead.",
+		Advice:      "If another provider issued this key, revoke it there instead.",
 	},
 	{
 		ID:          "anthropic",
@@ -99,7 +99,7 @@ var Table = []Pattern{
 		Severity:    SeverityCritical,
 		Regex:       regexp.MustCompile(`\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b`),
 		RevokeURL:   "https://console.aws.amazon.com/iam",
-		Advice:      "Deactivate the key, then delete it: IAM -> Users -> Security credentials.",
+		Advice:      "Deactivate, then delete it: IAM -> Users -> Security credentials.",
 	},
 	{
 		ID:          "google",
@@ -143,7 +143,7 @@ var Table = []Pattern{
 		Description: "Discord webhook URL",
 		Severity:    SeverityHigh,
 		Regex:       regexp.MustCompile(`\bhttps://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/[0-9]{10,}/[A-Za-z0-9_\-]{30,}\b`),
-		Advice:      "Open the channel -> Edit Channel -> Integrations -> Webhooks and delete the webhook.",
+		Advice:      "Edit Channel -> Integrations -> Webhooks, then delete the webhook.",
 	},
 	{
 		ID:          "twilio",
@@ -178,7 +178,7 @@ var Table = []Pattern{
 		Regex:       regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b`),
 		Verify:      verifyJWTServiceRole,
 		RevokeURL:   "https://supabase.com/dashboard/project/_/settings/api-keys",
-		Advice:      "Rotate the JWT secret (legacy API settings) or disable legacy API keys, then redeploy.",
+		Advice:      "Rotate the legacy JWT secret or disable legacy API keys; redeploy.",
 	},
 	{
 		ID:          "npm-token",
@@ -207,7 +207,7 @@ var Table = []Pattern{
 		Severity:    SeverityHigh,
 		// User and password stick to RFC 3986 userinfo characters. That keeps
 		// code punctuation (quotes, backslashes, spaces) from completing a match.
-		Regex:       regexp.MustCompile(`\b(?:https?|s?ftps?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|smtps?)(?:\+[a-z0-9]+)?://([A-Za-z0-9._~%!$&'()*+,;=-]{1,64}):([A-Za-z0-9._~%!$&'()*+,;=-]{4,256})@`),
+		Regex:       regexp.MustCompile(`\b(?:https?|s?ftps?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|smtps?)(?:\+[a-z0-9]+)?://([A-Za-z0-9._~%!$&'()*+,;=-]{1,64}):([A-Za-z0-9._~%!$&'()*+,;:=-]{4,256})@`),
 		SecretGroup: 2,
 		Verify:      verifyURLCredential,
 		AllowFake:   true,
@@ -298,12 +298,29 @@ var Table = []Pattern{
 		RevokeURL: "https://linear.app/settings/api",
 	},
 	{
+		// Format: developers.cloudflare.com/fundamentals/api/get-started/token-formats
+		// (prefix, 40 characters, then a checksum of unstated length).
+		ID: "cloudflare", Description: "Cloudflare API key or token", Severity: SeverityCritical,
+		Regex:     regexp.MustCompile(`\bcf(?:k|ut|at)_[A-Za-z0-9]{41,}\b`),
+		Keywords:  []string{"cfk_", "cfut_", "cfat_"},
+		RevokeURL: "https://dash.cloudflare.com/profile/api-tokens",
+		Advice:    "For a cfat_ token: Manage Account -> Account API Tokens.",
+	},
+	{
+		// Prefix: developers.notion.com/page/changelog. The length is not documented,
+		// so the floor is only there to skip words.
+		ID: "notion", Description: "Notion API token", Severity: SeverityHigh,
+		Regex:     regexp.MustCompile(`\bntn_[A-Za-z0-9]{30,}\b`),
+		Keywords:  []string{"ntn_"},
+		RevokeURL: "https://www.notion.so/profile/integrations",
+	},
+	{
 		ID: "aws-secret", Description: "AWS secret access key", Severity: SeverityCritical,
 		Regex:       regexp.MustCompile(`(?i)aws_?secret_?(?:access_?)?key["']?\s*(?::=|=>|[:=])\s*["']?([A-Za-z0-9/+=]{40})`),
 		SecretGroup: 1,
 		Keywords:    []string{"aws"},
 		RevokeURL:   "https://console.aws.amazon.com/iam",
-		Advice:      "Deactivate the key pair, then delete it: IAM -> Users -> Security credentials.",
+		Advice:      "Deactivate, then delete it: IAM -> Users -> Security credentials.",
 	},
 	{
 		ID: "azure-storage", Description: "Azure storage account key", Severity: SeverityCritical,
@@ -319,7 +336,7 @@ var Table = []Pattern{
 		Keywords:  []string{"private key"},
 		Follow:    keyBodyFollows,
 		AllowFake: true,
-		Advice:    "Replace the key pair on every server that trusts it; commit only public keys.",
+		Advice:    "Replace the key pair wherever it is trusted; commit only public keys.",
 	},
 	{
 		ID: "jwt", Description: "JSON Web Token", Severity: SeverityPossible,
@@ -327,7 +344,7 @@ var Table = []Pattern{
 		Keywords:  []string{"eyj"},
 		Verify:    verifyJWT,
 		Heuristic: true,
-		Advice:    "End the session or rotate the signing secret in the service that issued it.",
+		Advice:    "End the session or rotate the signing secret where it was issued.",
 	},
 	{
 		ID: "generic-secret", Description: "Possible hard-coded secret", Severity: SeverityPossible,
@@ -336,7 +353,7 @@ var Table = []Pattern{
 		Keywords:    []string{"key", "token", "secret", "passw", "pwd", "credential", "auth"},
 		AllowFake:   true,
 		Heuristic:   true,
-		Advice:      "If this is a real credential, revoke it with whoever issued it, then load it from the environment.",
+		Advice:      "If real, revoke it with its issuer, then load it from the environment.",
 	},
 }
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 const ignoreFileName = ".leakcheckignore"
@@ -29,7 +30,7 @@ func loadIgnore(path string) (*ignoreList, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	il := &ignoreList{}
-	for i, raw := range strings.Split(string(data), "\n") {
+	for i, raw := range strings.Split(strings.TrimPrefix(string(data), "\ufeff"), "\n") {
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -63,10 +64,11 @@ func (l *ignoreList) Match(path string) bool {
 	return ignored
 }
 
-// compileGlob turns one gitignore-style glob into a regexp. Approximations:
-// a matching name also suppresses everything under it (as if it were a
-// directory), and character classes use Go's [a-z]/[!a-z] form.
+// compileGlob turns one gitignore-style glob into a regexp. README.md documents
+// the grammar. Approximations: a matching name also suppresses everything under
+// it (as if it were a directory), and an invalid class is read literally.
 func compileGlob(pattern string) (*regexp.Regexp, error) {
+	pattern = strings.ToValidUTF8(pattern, "\ufffd")
 	pattern = strings.TrimSuffix(pattern, "/") // "dir/" behaves like "dir"
 	anchored := strings.HasPrefix(pattern, "/") || strings.Contains(pattern, "/")
 	pattern = strings.TrimPrefix(pattern, "/")
@@ -75,7 +77,7 @@ func compileGlob(pattern string) (*regexp.Regexp, error) {
 	}
 
 	var b strings.Builder
-	b.WriteString("^")
+	b.WriteString("(?s)^")
 	if anchored {
 		b.WriteString("/?")
 	} else {
@@ -107,6 +109,7 @@ func compileGlob(pattern string) (*regexp.Regexp, error) {
 				i++
 				continue
 			}
+			class := pattern[i : i+end+2]
 			body := pattern[i+1 : i+1+end]
 			i += end + 2
 			if body == "" {
@@ -122,10 +125,18 @@ func compileGlob(pattern string) (*regexp.Regexp, error) {
 			if neg {
 				body = "^" + body
 			}
-			b.WriteString("[" + body + "]")
+			body = "[" + body + "]"
+			if _, err := regexp.Compile(body); err != nil {
+				body = regexp.QuoteMeta(class)
+			}
+			b.WriteString(body)
 		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
-			i++
+			if c == '\\' && i+1 < len(pattern) {
+				i++ // the next character is literal
+			}
+			_, size := utf8.DecodeRuneInString(pattern[i:])
+			b.WriteString(regexp.QuoteMeta(pattern[i : i+size]))
+			i += size
 		}
 	}
 	// A path that matches also covers everything below it (gitignore's

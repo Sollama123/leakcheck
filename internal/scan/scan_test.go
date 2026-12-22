@@ -145,7 +145,7 @@ func TestTreeScanTempDirNotGit(t *testing.T) {
 	if r.Summary.Keys != 2 || r.Summary.Files != 2 {
 		t.Fatalf("summary = %+v", r.Summary)
 	}
-	if r.Summary.Verdict != "2 keys in 2 files." {
+	if r.Summary.Verdict != "2 keys in 2 files. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate." {
 		t.Fatalf("verdict = %q", r.Summary.Verdict)
 	}
 }
@@ -235,7 +235,7 @@ func TestStagedScanSeesOnlyAddedStagedLines(t *testing.T) {
 	if len(clean.Findings) != 0 {
 		t.Fatalf("staged deletion produced findings: %+v", clean.Findings)
 	}
-	if clean.Summary.Verdict != "No keys found." {
+	if clean.Summary.Verdict != "0 keys in 0 files. Nothing to revoke." {
 		t.Fatalf("verdict = %q", clean.Summary.Verdict)
 	}
 }
@@ -295,7 +295,7 @@ func TestHistoryFindsKeyDeletedInLaterCommit(t *testing.T) {
 	if r.Summary.Keys != 1 || r.Summary.Files != 1 {
 		t.Fatalf("summary = %+v, want 1 key in 1 file (even though only in history)", r.Summary)
 	}
-	want := "1 key in 1 file."
+	want := "1 key in 1 file. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate."
 	if r.Summary.Verdict != want {
 		t.Fatalf("verdict = %q, want %q", r.Summary.Verdict, want)
 	}
@@ -446,7 +446,7 @@ func TestCleanRepoSummary(t *testing.T) {
 	if r.Summary.Keys != 0 || r.Summary.Files != 0 {
 		t.Fatalf("summary = %+v", r.Summary)
 	}
-	if r.Summary.Verdict != "No keys found." {
+	if r.Summary.Verdict != "0 keys in 0 files. Nothing to revoke." {
 		t.Fatalf("verdict = %q", r.Summary.Verdict)
 	}
 	if r.Mode != "tree+history" || r.CommitsScanned != 1 {

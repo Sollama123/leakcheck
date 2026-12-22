@@ -9,7 +9,9 @@ import (
 
 const maxHeuristicLine = 1000 // longer lines are minified or generated
 
-// Groups: 1 name, 2 opening quote, 3 value.
+// Groups: 1 name, 2 opening quote, 3 value. The name is only a candidate here:
+// genericSecret below rejects MONKEY, KEYBOARD, TOKENIZER, token_type, key_id and
+// the like, and keeps _API_KEY and api_key. The tests pin those exact names.
 var genericRegex = regexp.MustCompile("(?i)([A-Z0-9_.\\-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[A-Z0-9_.\\-]*)[\"'`]?\\]?\\s*(?::=|=>|==|[:=,])\\s*([\"'`]?)([A-Z0-9+/=_\\-.@!#%^&*~?]{12,})")
 
 var (

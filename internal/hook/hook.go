@@ -17,9 +17,14 @@ const (
 )
 
 // block is the POSIX-sh snippet the hook runs. It prefers `leakcheck` on PATH
-// and falls back to the absolute path of the binary that installed the hook.
+// and falls back to binary, the path of the leakcheck that installed the hook
+// ("" for none).
 func block(binary string) string {
-	q := shellQuote(binary)
+	fallback := ""
+	if binary != "" {
+		q := shellQuote(filepath.ToSlash(binary))
+		fallback = "elif [ -x " + q + " ]; then\n  _leakcheck_bin=" + q + "\n"
+	}
 	return strings.Join([]string{
 		beginMarker,
 		"# Installed by leakcheck. Blocks a commit when staged changes contain a likely secret.",
@@ -27,9 +32,7 @@ func block(binary string) string {
 		`_leakcheck_bin=""`,
 		`if command -v leakcheck >/dev/null 2>&1; then`,
 		`  _leakcheck_bin="leakcheck"`,
-		`elif [ -x ` + q + ` ]; then`,
-		`  _leakcheck_bin=` + q,
-		`fi`,
+		fallback + `fi`,
 		`if [ -n "$_leakcheck_bin" ]; then`,
 		`  "$_leakcheck_bin" --staged "$(git rev-parse --show-toplevel)" >&2`,
 		`  _leakcheck_status=$?`,
@@ -83,11 +86,16 @@ func Install(target string) (string, error) {
 		return "", err
 	}
 	bin, err := os.Executable()
-	if err != nil || bin == "" {
-		bin = "leakcheck"
-	} else if resolved, rerr := filepath.EvalSymlinks(bin); rerr == nil {
-		bin = resolved
+	note := ""
+	if err != nil || throwaway(bin) {
+		bin = ""
+		note = "\nnote: this leakcheck is a temporary build, so the hook runs the leakcheck on your PATH."
+		if _, err := exec.LookPath("leakcheck"); err != nil {
+			note += "\nThere is none yet, so commits are NOT checked. Run: go install github.com/Sollama123/leakcheck@latest"
+		}
 	}
+	note = "\nEvery commit now runs leakcheck --staged and stops if it finds a key." +
+		"\nUndo with: leakcheck --uninstall-hook" + note
 	blk := block(bin)
 	blockLines := splitBlock(blk)
 
@@ -102,7 +110,7 @@ func Install(target string) (string, error) {
 		if err := os.WriteFile(hp, []byte("#!/bin/sh\n"+blk), 0o755); err != nil {
 			return "", err
 		}
-		return "installed pre-commit hook: " + hp + sharedNote(target, hp), nil
+		return "installed pre-commit hook: " + hp + note + sharedNote(target, hp), nil
 	}
 
 	lines := splitLines(string(data))
@@ -116,7 +124,11 @@ func Install(target string) (string, error) {
 		if err := os.WriteFile(hp, []byte(joinLines(merged)), 0o755); err != nil {
 			return "", err
 		}
-		return "leakcheck pre-commit hook already installed: " + hp, nil
+		// Git skips a hook that is not executable, and WriteFile keeps the old mode.
+		if err := os.Chmod(hp, 0o755); err != nil {
+			return "", err
+		}
+		return "leakcheck pre-commit hook already installed: " + hp + note, nil
 	case begin >= 0 || end >= 0:
 		return "", fmt.Errorf("pre-commit hook %s has an incomplete leakcheck block; fix or remove it, then run --install-hook again", hp)
 	default:
@@ -124,15 +136,29 @@ func Install(target string) (string, error) {
 	}
 }
 
+// throwaway reports whether bin is a "go run" or temp-folder build that will be
+// gone when the hook runs.
+func throwaway(bin string) bool {
+	return strings.Contains(filepath.ToSlash(bin), "/go-build") || within(bin, os.TempDir())
+}
+
+// within reports whether path is dir or inside it, following symlinks.
+func within(path, dir string) bool {
+	sep := string(filepath.Separator)
+	return strings.HasPrefix(resolve(path)+sep, resolve(dir)+sep)
+}
+
 // sharedNote warns when core.hooksPath puts the hook outside this repository.
 func sharedNote(target, hp string) string {
-	out, err := exec.Command("git", "-C", target, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir").Output()
+	out, err := exec.Command("git", "-C", target, "rev-parse", "--show-toplevel", "--git-common-dir").Output()
 	if err != nil {
 		return ""
 	}
-	dir := resolve(filepath.Dir(hp))
 	for _, root := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if strings.HasPrefix(dir+string(filepath.Separator), resolve(root)+string(filepath.Separator)) {
+		if !filepath.IsAbs(root) {
+			root = filepath.Join(target, root)
+		}
+		if within(filepath.Dir(hp), root) {
 			return ""
 		}
 	}

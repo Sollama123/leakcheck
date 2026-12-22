@@ -1,0 +1,12 @@
+{
+  "name": "leakcheck",
+  "description": "The leakcheck secret scanner for Claude Code",
+  "owner": { "name": "Sollama123" },
+  "plugins": [
+    {
+      "name": "leakcheck",
+      "source": "./",
+      "description": "Find leaked API keys in files, staged changes and git history. Offline, keys always masked."
+    }
+  ]
+}

@@ -59,7 +59,9 @@ func scanTree(root string, files []string, ig *ignoreList, maxBytes int64, r *Re
 					count(&r.Skipped.Submodules)
 				case !fi.Mode().IsRegular():
 				case fi.Size() > maxBytes:
-					count(&r.Skipped.Large)
+					mu.Lock()
+					r.skipLarge(rel)
+					mu.Unlock()
 				default:
 					data, err := os.ReadFile(full)
 					if err != nil {
