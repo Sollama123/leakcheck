@@ -87,7 +87,7 @@ repos:
 ## GitHub Action: secret scanning in CI
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v5
   with:
     fetch-depth: 0          # without this there is no history to scan
 - uses: Sollama123/leakcheck@main   # pin a release tag or commit
