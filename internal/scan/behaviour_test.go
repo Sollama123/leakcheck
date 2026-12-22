@@ -389,6 +389,7 @@ func TestPartialCloneNeverFetches(t *testing.T) {
 	writeFile(t, src, "a.js", "clean\n")
 	commitAll(t, src, "two")
 	gitTest(t, src, "config", "uploadpack.allowFilter", "true")
+	gitTest(t, src, "config", "uploadpack.allowAnySHA1InWant", "true") // older git needs it
 	dst := filepath.Join(t.TempDir(), "partial")
 	url := "file://" + filepath.ToSlash(src)
 	if runtime.GOOS == "windows" {

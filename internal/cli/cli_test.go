@@ -310,7 +310,7 @@ func TestHookBlocksCommitEndToEnd(t *testing.T) {
 		bin += ".exe"
 	}
 	goTool := filepath.Join(runtime.GOROOT(), "bin", "go")
-	build := exec.Command(goTool, "build", "-o", bin, ".")
+	build := exec.Command(goTool, "build", "-buildvcs=false", "-o", bin, ".")
 	build.Dir = moduleRoot
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build failed: %v\n%s", err, out)
