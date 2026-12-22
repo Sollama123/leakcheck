@@ -144,7 +144,7 @@ With the [pre-commit](https://pre-commit.com) framework instead:
 ```yaml
 repos:
   - repo: https://github.com/top-frame/leakcheck
-    rev: v0.2.0
+    rev: v0.2.2
     hooks:
       - id: leakcheck
 ```
@@ -193,7 +193,7 @@ the agent's skills folder. It uses the command line.
 - uses: actions/checkout@v5
   with:
     fetch-depth: 0          # without this there is no history to scan
-- uses: top-frame/leakcheck@v0.2.0
+- uses: top-frame/leakcheck@v0.2.2
   with:
     args: ""                # e.g. --baseline .leakcheck-baseline.json
 ```

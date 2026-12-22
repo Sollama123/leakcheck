@@ -1,5 +1,5 @@
-name: leakcheck
-description: Fail the job when a repository contains leaked API keys (files and git history). Offline, keys masked.
+name: leakcheck API key scanner
+description: Find leaked API keys and secrets in your files and git history, and fail the job before they spread. Keys are always masked.
 branding:
   icon: lock
   color: red
