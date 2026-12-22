@@ -449,6 +449,10 @@ func TestReleaseFilesMatchVersion(t *testing.T) {
 	if err != nil || !strings.Contains(string(plugin), `"version": "`+scan.Version+`"`) {
 		t.Errorf("plugin.json is not at %s (%v)", scan.Version, err)
 	}
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil || strings.Count(string(readme), "v"+scan.Version) != 2 {
+		t.Errorf("the pre-commit and Action examples in README.md are not at v%s (%v)", scan.Version, err)
+	}
 	data, err := os.ReadFile(filepath.Join("..", "..", "CHANGELOG.md"))
 	if err != nil {
 		t.Fatal(err)

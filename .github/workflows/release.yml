@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: stable
+      - name: The tag matches the version in the code
+        run: test "$(go run . --version)" = "leakcheck ${GITHUB_REF_NAME#v}"
       - run: go test ./...
       - run: scripts/build-release.sh "$GITHUB_REF_NAME" dist
       - env:

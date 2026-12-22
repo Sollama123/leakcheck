@@ -3,6 +3,19 @@
 All notable changes to leakcheck are recorded here. The JSON report shape is
 versioned by `schema_version` (currently `2`).
 
+## [0.2.2] - 2026-12-22
+
+### Changed
+
+- The GitHub Action is called "leakcheck API key scanner", so that it can be
+  listed on GitHub Marketplace. `uses: top-frame/leakcheck@v0.2.2` is all you need.
+
+### Fixed
+
+- The 0.2.1 binaries said they were 0.2.0. A release now fails when its tag and
+  the version in the code differ.
+- The README examples for pre-commit and the GitHub Action use the current version.
+
 ## [0.2.1] - 2026-12-22
 
 ### Changed
