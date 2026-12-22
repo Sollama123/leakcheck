@@ -15,8 +15,8 @@ import (
 	"io"
 	"path/filepath"
 
-	"github.com/top-frame/leakcheck/internal/output"
-	"github.com/top-frame/leakcheck/internal/scan"
+	"github.com/macforgehq/leakcheck/internal/output"
+	"github.com/macforgehq/leakcheck/internal/scan"
 )
 
 const (

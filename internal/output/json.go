@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/top-frame/leakcheck/internal/scan"
+	"github.com/macforgehq/leakcheck/internal/scan"
 )
 
 // RenderJSON writes the stable machine-readable report (see scan.SchemaVersion).

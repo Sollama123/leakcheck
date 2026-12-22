@@ -91,7 +91,7 @@ func Install(target string) (string, error) {
 		bin = ""
 		note = "\nnote: this leakcheck is a temporary build, so the hook runs the leakcheck on your PATH."
 		if _, err := exec.LookPath("leakcheck"); err != nil {
-			note += "\nThere is none yet, so commits are NOT checked. Run: go install github.com/top-frame/leakcheck@latest"
+			note += "\nThere is none yet, so commits are NOT checked. Run: go install github.com/macforgehq/leakcheck@latest"
 		}
 	}
 	note = "\nEvery commit now runs leakcheck --staged and stops if it finds a key." +

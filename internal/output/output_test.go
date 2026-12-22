@@ -11,8 +11,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/top-frame/leakcheck/internal/patterns"
-	"github.com/top-frame/leakcheck/internal/scan"
+	"github.com/macforgehq/leakcheck/internal/patterns"
+	"github.com/macforgehq/leakcheck/internal/scan"
 )
 
 func sampleReport() *scan.Report {

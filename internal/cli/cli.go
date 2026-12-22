@@ -10,10 +10,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/top-frame/leakcheck/internal/hook"
-	"github.com/top-frame/leakcheck/internal/mcp"
-	"github.com/top-frame/leakcheck/internal/output"
-	"github.com/top-frame/leakcheck/internal/scan"
+	"github.com/macforgehq/leakcheck/internal/hook"
+	"github.com/macforgehq/leakcheck/internal/mcp"
+	"github.com/macforgehq/leakcheck/internal/output"
+	"github.com/macforgehq/leakcheck/internal/scan"
 )
 
 const usageText = `leakcheck: find leaked API keys before you push. Keys stay masked.

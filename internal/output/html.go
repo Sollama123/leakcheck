@@ -4,7 +4,7 @@ import (
 	"html/template"
 	"io"
 
-	"github.com/top-frame/leakcheck/internal/scan"
+	"github.com/macforgehq/leakcheck/internal/scan"
 )
 
 type htmlPlace struct {

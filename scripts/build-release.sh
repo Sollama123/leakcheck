@@ -17,7 +17,7 @@ for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 wi
   [ "$os" = windows ] && bin=leakcheck.exe
   mkdir -p "$work/$name"
   (cd "$root" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-    -ldflags "-s -w -X github.com/top-frame/leakcheck/internal/scan.Version=${tag#v}" \
+    -ldflags "-s -w -X github.com/macforgehq/leakcheck/internal/scan.Version=${tag#v}" \
     -o "$work/$name/$bin" .)
   cp "$root/LICENSE" "$root/README.md" "$work/$name/"
   if [ "$os" = windows ]; then

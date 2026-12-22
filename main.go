@@ -6,7 +6,7 @@ package main
 import (
 	"os"
 
-	"github.com/top-frame/leakcheck/internal/cli"
+	"github.com/macforgehq/leakcheck/internal/cli"
 )
 
 func main() {

@@ -3,12 +3,20 @@
 All notable changes to leakcheck are recorded here. The JSON report shape is
 versioned by `schema_version` (currently `2`).
 
+## [0.2.3] - 2026-12-22
+
+### Changed
+
+- Repository moved to `github.com/macforgehq/leakcheck` (its own organization).
+  Module path, install commands, Action and plugin links use it; the old
+  `Sollama123/leakcheck` and `top-frame/leakcheck` locations redirect.
+
 ## [0.2.2] - 2026-12-22
 
 ### Changed
 
 - The GitHub Action is called "leakcheck API key scanner", so that it can be
-  listed on GitHub Marketplace. `uses: top-frame/leakcheck@v0.2.2` is all you need.
+  listed on GitHub Marketplace. `uses: macforgehq/leakcheck@v0.2.2` is all you need.
 
 ### Fixed
 
@@ -20,7 +28,7 @@ versioned by `schema_version` (currently `2`).
 
 ### Changed
 
-- Repository moved to `github.com/top-frame/leakcheck`. Module path, install commands
+- Repository moved to `github.com/macforgehq/leakcheck`. Module path, install commands
   and links now use it; the old `Sollama123/leakcheck` location redirects.
 
 ## [0.2.0] - 2026-12-22

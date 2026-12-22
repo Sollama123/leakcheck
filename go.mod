@@ -1,3 +1,3 @@
-module github.com/top-frame/leakcheck
+module github.com/macforgehq/leakcheck
 
 go 1.22
