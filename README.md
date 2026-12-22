@@ -1,71 +1,56 @@
-# leakcheck: find leaked API keys before you push
+# leakcheck: find leaked API keys in your code, git history and GitHub repos
 
-[![ci](https://github.com/Sollama123/leakcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/Sollama123/leakcheck/actions/workflows/ci.yml)
-![Go 1.22+](https://img.shields.io/badge/go-1.22%2B-24292f)
-![zero dependencies](https://img.shields.io/badge/dependencies-0-24292f)
+[![Release](https://img.shields.io/github/v/release/Sollama123/leakcheck?color=0969da)](https://github.com/Sollama123/leakcheck/releases/latest)
+[![Go Reference](https://pkg.go.dev/badge/github.com/Sollama123/leakcheck.svg)](https://pkg.go.dev/github.com/Sollama123/leakcheck)
+[![License: MIT](https://img.shields.io/github/license/Sollama123/leakcheck?color=24292f)](LICENSE)
 
-A small secret scanner for your files, staged changes and whole git history, and
-for the code you already have on GitHub. One command, no account, no config, no
-dependencies. It works offline, except when you ask it to scan GitHub.
+leakcheck is a small, free secret scanner. It finds API keys, tokens, passwords
+and private keys in your files, your staged changes, your whole git history and
+the repositories you already have on GitHub, then tells you where to revoke each
+one. One command, no account, no config.
 
 ```
 $ leakcheck
-leakcheck /Users/sam/demo
-2 files · 2 commits · files + staged + git history
+leakcheck ~/code/shop
+3 files · 2 commits · files + staged + git history
 
-CRITICAL  Anthropic API key  sk-ant-a…995y
-  old.js:1  deleted, but still in history: 8ac29e9 2026-12-21
+CRITICAL  Anthropic API key  sk-ant-a…BGAA
+  src/chat.js:1  deleted, but still in history: 82363c1 2026-12-22
   revoke: https://console.anthropic.com/settings/keys
 
-CRITICAL  OpenRouter API key  sk-or-v1…9mhW
-  config.js:2  also in history: 8ac29e9 2026-12-21
+CRITICAL  OpenRouter API key  sk-or-v1…96fb
+  src/config.py:3  also in history: 6a621de 2026-12-22
   revoke: https://openrouter.ai/settings/keys
 
 2 keys in 2 files. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate.
-  1. Revoke each key. Deleting the line does not undo a leak.
-  2. Move the new key into an environment variable or an ignored file.
-  3. Then clean git history (git filter-repo, or BFG) and force-push.
-False alarm? Add leakcheck:allow on that line or list it in .leakcheckignore.
 ```
 
-## Install
+- **Finds what you deleted.** A key removed in a later commit is still in git history, and still leaked.
+- **Checks GitHub too.** `leakcheck --github @me` scans all your repositories, private ones included (forks only by name).
+- **Stops the next leak.** Use it as a [pre-commit hook](#pre-commit-hook) or a [GitHub Action](#github-action-secret-scanning-in-ci).
+- **Made for AI coding agents.** An [MCP server and a skill](#for-ai-models-mcp-server-and-skill) let them check for keys, and only ever return masked ones.
+- **Private.** Keys are masked in every output and nothing is uploaded. It works offline; only `--github` downloads.
 
-With Go 1.22 or newer:
+## Quick start
+
+Try it on the current folder without installing it (needs [Go](https://go.dev/dl/) 1.22 or newer):
+
+```sh
+go run github.com/Sollama123/leakcheck@latest
+```
+
+Install it:
 
 ```sh
 go install github.com/Sollama123/leakcheck@latest   # lands in $(go env GOPATH)/bin
 ```
 
-Or download a macOS, Linux or Windows binary (with `SHA256SUMS`) from the
-[releases page](https://github.com/Sollama123/leakcheck/releases), or build a
-clone with `go build`. Git 2.25 or newer is needed for history and staged
-changes; a plain folder works without it.
+No Go? Download the macOS, Linux or Windows binary from the
+[latest release](https://github.com/Sollama123/leakcheck/releases/latest) and
+check it against `SHA256SUMS`. History and staged changes need Git 2.25 or newer;
+a plain folder works without git.
 
-## Use
-
-```sh
-leakcheck                   # everything in this folder
-leakcheck ~/code/app        # another folder, or one file
-leakcheck --staged          # only what you are about to commit
-leakcheck --since origin/main   # only the commits you are about to push
-leakcheck --github @me      # every repository you have on GitHub
-leakcheck --no-history      # skip git history
-git diff | leakcheck -      # text from another command
-leakcheck --redact app.log  # print a file with its keys masked, safe to share
-leakcheck --install-hook    # check every commit
-leakcheck --html -o report.html   # one page to read, print or keep
-leakcheck --json            # for scripts
-leakcheck --sarif -o leakcheck.sarif   # for GitHub code scanning
-```
-
-`leakcheck --help` lists every flag. Exit codes are stable: **0** clean, **1**
-findings, **2** error. `--quiet` prints nothing but still writes the `-o` file.
-Color is used only in a terminal; `--no-color` or `NO_COLOR=1` turns it off.
-
-The HTML report is a single file with no scripts and no outside requests. It
-follows your light or dark setting and prints well.
-
-### Scan the code you already have on GitHub
+## Scan the code you already have on GitHub
 
 ```sh
 leakcheck --github owner/repo                   # or its URL
@@ -83,9 +68,41 @@ Forks are left out of an account scan; name one to scan it. Issues, wikis, gists
 Actions logs and pull requests from forks are not scanned. If a repository cannot
 be cloned, the report says so and the exit code is not 0.
 
+## A report you can read and share
+
+`leakcheck --html -o report.html` writes one page with every key, where it is and
+what to do next. It has no scripts, loads nothing from the network, follows your
+light or dark setting and prints well.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/report-dark.png">
+  <img src="docs/report-light.png" width="720" alt="leakcheck HTML report listing 4 leaked API keys, each with its masked value, file and line, and the page where it can be revoked">
+</picture>
+
+## Usage
+
+```sh
+leakcheck                   # everything in this folder
+leakcheck ~/code/app        # another folder, or one file
+leakcheck --staged          # only what you are about to commit
+leakcheck --since origin/main   # only the commits you are about to push
+leakcheck --github @me      # every repository you have on GitHub
+leakcheck --no-history      # skip git history
+git diff | leakcheck -      # text from another command
+leakcheck --redact app.log  # print a file with its keys masked
+leakcheck --install-hook    # check every commit
+leakcheck --html -o report.html   # one page to read, print or keep
+leakcheck --json            # for scripts
+leakcheck --sarif -o leakcheck.sarif   # for GitHub code scanning
+```
+
+`leakcheck --help` lists every flag. Exit codes are stable: **0** clean, **1**
+findings, **2** error. `--quiet` prints nothing but still writes the `-o` file.
+Color is used only in a terminal; `--no-color` or `NO_COLOR=1` turns it off.
+
 `--redact` masks only what leakcheck recognises: read the result before you share it.
 
-### Already have findings? Start from a baseline
+## Already have findings? Start from a baseline
 
 ```sh
 leakcheck --json -o .leakcheck-baseline.json    # record today's findings
@@ -96,7 +113,7 @@ A baseline holds masked keys and fingerprints, not keys. A fingerprint is a
 truncated hash, so someone could test guesses of a weak password against it:
 revoke what you baseline, and think before committing the file to a public repo.
 
-### False alarms
+## False alarms
 
 - Put a `leakcheck:allow` comment on the line. It also hides that line in history.
 - Or list paths in `.leakcheckignore` in the folder you scan, one per line:
@@ -240,27 +257,37 @@ your local `git`, and only `--github` lets `git` and `gh` download from GitHub.
 Keys are masked in every output, including when a key is part of a file name;
 source lines are never echoed.
 
-## Development
+## Questions
 
-```sh
-gofmt -l .
-go vet ./...
-go test ./...
-go test -fuzz=FuzzPatchHandler -fuzztime=30s ./internal/scan   # also FuzzCompileGlob
-go test -fuzz=FuzzScanLine -fuzztime=30s ./internal/patterns
-go run . .                                                     # must be clean
-```
+### I pushed an API key to GitHub. What now?
 
-CI runs the tests on Linux, macOS and Windows, with Go 1.22 and with Git 2.25.
+Revoke it first, on the provider's page that leakcheck links to. Bots watch
+public commits, so treat the key as used even if you deleted it seconds later.
+Then create a new key, keep it in an environment variable or an ignored file, and
+only then clean the history if you want to.
 
-Add a rule as one entry in
-[`internal/patterns/patterns.go`](internal/patterns/patterns.go) with a positive
-and a negative test; the tests fail without both. Build fake keys at run time so
-the repository never contains one. `internal/scan/corpus_test.go` is the
-labelled precision and recall corpus.
+### I added the file to `.gitignore`. Am I safe?
 
-Releases: set `scan.Version`, add the matching `CHANGELOG.md` section (it becomes
-the release notes) and push a `v*` tag. A suffix such as `-beta.1` marks a pre-release.
+Not if it was committed before. `.gitignore` only affects files git does not track
+yet; the old version stays in history. Run `leakcheck` to see whether it is there.
+
+### How is it different from Gitleaks or TruffleHog?
+
+It is smaller and aims at people who want an answer, not a setup. Every finding
+says where to revoke the key, one key is one result however often it appears, and
+models can use it directly.
+
+Pick another tool if you need more:
+
+- [TruffleHog](https://github.com/trufflesecurity/trufflehog) knows many more formats, can check whether a key still works, and scans more than git.
+- [Gitleaks](https://github.com/gitleaks/gitleaks) supports your own rules in a config file.
+- [GitHub secret scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning) watches repositories on GitHub's side. Use it next to leakcheck, which also sees code you have not pushed.
+
+## Contributing
+
+A missed key format or a false alarm is the most useful thing to
+[report](https://github.com/Sollama123/leakcheck/issues/new/choose). Never paste a
+real key. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add a rule.
 
 ## License
 

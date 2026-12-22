@@ -1,0 +1,21 @@
+name: Bug or idea
+description: Something is broken, confusing or missing
+title: ""
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste a real key**, not even a revoked one. Describe its shape."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, or what is missing?
+      description: "The command you ran, what you expected and what you got."
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Version and system
+      description: "Output of leakcheck --version and git --version, and your operating system."
+    validations:
+      required: false
