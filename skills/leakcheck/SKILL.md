@@ -1,13 +1,14 @@
 ---
 name: leakcheck
-description: Find leaked API keys, tokens, passwords and private keys with the offline leakcheck scanner, and read files that hold secrets without exposing them. Use before committing, pushing, publishing or open-sourcing a project, when a user asks whether a key was leaked or committed, when a key turns up in code, logs or git history, and before reading or sharing a .env file or a log.
+description: Find leaked API keys, tokens, passwords and private keys with the leakcheck scanner, on this machine or already on GitHub, and read files that hold secrets without exposing them. Use before committing, pushing, publishing or open-sourcing a project, when a user asks whether a key was leaked or committed, when a key turns up in code, logs or git history, and before reading or sharing a .env file or a log.
 license: MIT
 ---
 
 # leakcheck
 
-leakcheck scans files, staged changes and git history on this machine. It makes
-no network calls and always masks what it finds.
+leakcheck scans files, staged changes and git history on this machine, and
+repositories on GitHub. It always masks what it finds. Only a GitHub scan uses
+the network.
 
 ## Which tool
 
@@ -19,6 +20,8 @@ Otherwise run the command:
 | Whole project with history | `leakcheck --json /path/to/project` |
 | What the next commit adds | `leakcheck --staged --json` |
 | What a push or pull request adds | `leakcheck --since origin/main --json` |
+| A repository on GitHub, without cloning it yourself | `leakcheck --github owner/repo --json` |
+| All GitHub repositories of the user (minutes) | `leakcheck --github @me --json` |
 | Quick look, no history | `leakcheck --no-history --json` |
 | Output of another command | `git diff \| leakcheck -` |
 | Read a `.env` or a log safely | `leakcheck --redact FILE` |
@@ -43,6 +46,9 @@ https://github.com/Sollama123/leakcheck/releases. Install it only if they agree.
    history. Never run `git filter-repo`, BFG or a force-push unless the user
    explicitly asks for it.
 5. Scan again and report the result.
+
+In a GitHub scan every finding has a `url`; give it to the user. Repositories in
+`repository_errors` were not scanned: name them, they are not clean.
 
 `possible` findings are guesses: look at the place and say whether it looks real.
 

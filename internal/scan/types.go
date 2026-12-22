@@ -29,10 +29,12 @@ type Report struct {
 	Tool           string    `json:"tool"`
 	ToolVersion    string    `json:"tool_version"`
 	ScannedPath    string    `json:"scanned_path"`
-	Mode           string    `json:"mode"` // "tree", "tree+history", "staged", "since" or "text"
+	Mode           string    `json:"mode"` // "tree", "tree+history", "staged", "since", "github" or "text"
 	Since          string    `json:"since,omitempty"`
 	Repository     bool      `json:"repository"`
-	Shallow        bool      `json:"shallow_clone"` // older history is not there to scan
+	Repositories   []string  `json:"repositories,omitempty"`      // scanned with GitHub
+	RepoErrors     []string  `json:"repository_errors,omitempty"` // and what could not be
+	Shallow        bool      `json:"shallow_clone"`               // older history is not there to scan
 	GeneratedAt    string    `json:"generated_at"`
 	FilesScanned   int       `json:"files_scanned"`
 	CommitsScanned int       `json:"commits_scanned"`
@@ -80,6 +82,7 @@ type Finding struct {
 	Line        int    `json:"line"`
 	Commit      string `json:"commit,omitempty"` // oldest commit that added it
 	Date        string `json:"date,omitempty"`
+	URL         string `json:"url,omitempty"` // the line on GitHub
 	RevokeURL   string `json:"revoke_url"`
 	Advice      string `json:"advice,omitempty"`
 

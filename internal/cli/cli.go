@@ -16,7 +16,7 @@ import (
 	"github.com/Sollama123/leakcheck/internal/scan"
 )
 
-const usageText = `leakcheck: find leaked API keys before you push. Offline; keys stay masked.
+const usageText = `leakcheck: find leaked API keys before you push. Keys stay masked.
 
 Usage:
   leakcheck [flags] [folder or file]
@@ -27,8 +27,10 @@ ignored ones), staged changes and all of git history.
 Common:
   leakcheck                              check everything
   leakcheck --staged                     check only what you are about to commit
-  leakcheck --since origin/main          check only commits you are about to push
+  leakcheck --since origin/main          check only the commits you will push
   git diff | leakcheck -                 check text from another command
+  leakcheck --github owner/repo          check a repository that is on GitHub
+  leakcheck --github @me                 check all of yours (needs GitHub CLI)
   leakcheck --redact app.log             print a file with its keys masked
   leakcheck --install-hook               check every commit automatically
   leakcheck --json -o .leakcheck-baseline.json
@@ -39,6 +41,8 @@ Flags:
   --staged           only staged changes
   --since rev        only commits on HEAD that rev does not have
   --no-history       skip git history (faster)
+  --github target    owner/repo, a URL, an account or @me: clone with git into a
+                     temporary folder, scan, delete. The only use of the network
   --redact           print the file (or - for stdin) with known keys masked
   --json             JSON report
   --html             HTML report: one file, no scripts, opens offline
@@ -76,6 +80,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	sarifOut := fs.Bool("sarif", false, "")
 	baseline := fs.String("baseline", "", "")
 	since := fs.String("since", "", "")
+	github := fs.String("github", "", "")
 	redact := fs.Bool("redact", false, "")
 	mcpServer := fs.Bool("mcp", false, "")
 	version := fs.Bool("version", false, "")
@@ -146,7 +151,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		path = paths[0]
 	}
 	if *redact {
-		if *jsonOut || *htmlOut || *sarifOut || *staged || *noHistory || *since != "" || *baseline != "" || *quiet {
+		if *jsonOut || *htmlOut || *sarifOut || *staged || *noHistory || *since != "" || *github != "" || *baseline != "" || *quiet {
 			fmt.Fprintln(stderr, "leakcheck: --redact only combines with a file and -o")
 			return 2
 		}
@@ -155,6 +160,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return 0
+	}
+	if *github != "" && (len(paths) > 0 || *staged || *since != "" || *installHook || *uninstallHook) {
+		fmt.Fprintln(stderr, "leakcheck: --github only combines with --no-history, --baseline and output flags")
+		return 2
 	}
 	if path == "-" && (*staged || *noHistory || *since != "" || *baseline != "" || *installHook || *uninstallHook) {
 		fmt.Fprintln(stderr, "leakcheck: - (standard input) only combines with output flags")
@@ -186,7 +195,13 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	var report *scan.Report
-	if path == "-" {
+	if *github != "" {
+		report, err = scan.GitHub(*github, scan.Options{NoHistory: *noHistory, Baseline: *baseline}, func(repo string) {
+			if !*quiet {
+				fmt.Fprintln(stderr, "leakcheck: "+repo)
+			}
+		})
+	} else if path == "-" {
 		var data []byte
 		if data, err = io.ReadAll(stdin); err == nil {
 			report = scan.Text(data, "stdin")
@@ -227,6 +242,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	if len(report.Findings) > 0 {
 		return 1
+	}
+	if n := len(report.RepoErrors); n > 0 { // not clean: part of it was never read
+		fmt.Fprintf(stderr, "leakcheck: %d of the repositories could not be scanned\n", n)
+		return 2
 	}
 	return 0
 }

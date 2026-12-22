@@ -74,6 +74,8 @@ func whereLabel(r *scan.Report, f scan.Finding) string {
 	switch {
 	case r.Mode == "since":
 		return "added in " + commitLabel(f)
+	case r.Mode == "github" && f.Source == "history":
+		return "in history or on another branch: " + commitLabel(f)
 	case f.Source == "history":
 		return "deleted, but still in history: " + commitLabel(f)
 	case f.Commit != "":
@@ -119,6 +121,9 @@ func commitLabel(f scan.Finding) string {
 // notes lists what the scan could not check.
 func notes(r *scan.Report) []string {
 	var out []string
+	for _, e := range r.RepoErrors {
+		out = append(out, "NOT scanned: "+clean(e))
+	}
 	if r.Shallow {
 		out = append(out, "shallow clone, older commits were NOT checked (git fetch --unshallow)")
 	}
@@ -154,6 +159,8 @@ func modePhrase(r *scan.Report) string {
 	switch {
 	case r.Mode == "text":
 		return "text only"
+	case r.Mode == "github":
+		return fmt.Sprintf("%d GitHub %s", len(r.Repositories), plural("repository", "repositories", len(r.Repositories)))
 	case r.Mode == "since":
 		return "commits since " + clean(r.Since)
 	case r.Mode == "staged":

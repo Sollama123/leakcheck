@@ -10,6 +10,11 @@ First stable release of the 0.2 line. It also contains everything listed under
 
 ### Added
 
+- `--github` scans code that is already on GitHub: `owner/repo`, a URL, an
+  account, or `@me` for all your repositories. Each one is cloned into a private
+  temporary folder, scanned with its history and deleted. Findings link to the
+  line on GitHub, and a repository that could not be scanned is reported. This is
+  the only option that uses the network. Models can use it through MCP too.
 - `--mcp`: an MCP server on stdin and stdout, so AI models can scan a project or
   check text before writing it. Read-only, no port, keys always masked. It speaks
   the stateless 2026-07-28 protocol and the older handshake versions.
@@ -23,7 +28,7 @@ First stable release of the 0.2 line. It also contains everything listed under
 - Rules for Cloudflare and Notion tokens.
 - `--html` is back as a new report: totals first, links to each section, one
   card per key with every location, and the next steps. One file, no scripts,
-  no requests, readable on a phone and in print.
+  no requests, light and dark, readable on a phone and in print.
 - `--no-color`.
 - `.leakcheckignore` understands backslash escapes (`\#file`, `\!file`, `\*`).
 - Passwords containing `:` are found in connection URLs.

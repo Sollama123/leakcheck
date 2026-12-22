@@ -403,3 +403,95 @@ func TestPartialCloneNeverFetches(t *testing.T) {
 	}
 	mustScan(t, Options{Path: dst, NoHistory: true})
 }
+
+// fakeGitHub serves repositories from a folder instead of github.com.
+func fakeGitHub(t *testing.T) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	old := gitHubURL
+	gitHubURL = "file://" + filepath.ToSlash(dir) + "/"
+	if runtime.GOOS == "windows" {
+		gitHubURL = "file:///" + filepath.ToSlash(dir) + "/"
+	}
+	t.Cleanup(func() { gitHubURL = old })
+	t.Setenv("TMPDIR", t.TempDir()) // to see what is left behind
+	t.Setenv("TMP", os.Getenv("TMPDIR"))
+	return dir
+}
+
+func publish(t *testing.T, hub, name, repo string) {
+	t.Helper()
+	gitTest(t, repo, "clone", "-q", "--bare", repo, filepath.Join(hub, filepath.FromSlash(name)+".git"))
+}
+
+func TestGitHubScansHistoryAndCleansUp(t *testing.T) {
+	hub, repo := fakeGitHub(t), initRepo(t)
+	writeFile(t, repo, "my dir/a.js", line(40))
+	first := commitAll(t, repo, "one")
+	writeFile(t, repo, "my dir/a.js", "clean\n")
+	writeFile(t, repo, "b.js", line(41))
+	commitAll(t, repo, "two")
+	publish(t, hub, "sam/app", repo)
+
+	for _, target := range []string{"sam/app", "https://github.com/sam/app", "https://github.com/sam/app/tree/main", "git@github.com:sam/app.git"} {
+		r, err := GitHub(target, Options{}, func(string) {})
+		if err != nil {
+			t.Fatalf("%s: %v", target, err)
+		}
+		urls := map[string]string{}
+		for _, f := range r.Findings {
+			urls[f.Path] = f.URL
+		}
+		if r.Mode != "github" || r.ScannedPath != "github.com/sam/app" || len(urls) != 2 || r.CommitsScanned != 2 ||
+			urls["b.js"] != "https://github.com/sam/app/blob/HEAD/b.js#L1" ||
+			urls["my dir/a.js"] != "https://github.com/sam/app/blob/"+first+"/my%20dir/a.js#L1" {
+			t.Fatalf("%s: %+v", target, r)
+		}
+	}
+	if r, err := GitHub("sam/app", Options{NoHistory: true}, func(string) {}); err != nil || len(r.Findings) != 1 || r.CommitsScanned != 0 {
+		t.Fatalf("no history: %+v %v", r, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "leakcheck-*")); len(left) != 0 {
+		t.Fatalf("clones left behind: %v", left)
+	}
+}
+
+func TestGitHubTargets(t *testing.T) {
+	fakeGitHub(t)
+	for _, bad := range []string{"", "--upload-pack=x/y", "sam/--x", "sam/..", "a b/c", "@me/x", "sam/app;id"} {
+		if _, err := GitHub(bad, Options{}, func(string) {}); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	if _, err := GitHub("sam/none", Options{}, func(string) {}); err == nil {
+		t.Error("a missing repository must be an error, not clean")
+	}
+}
+
+func TestGitHubAccountReportsWhatItCouldNotScan(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in gh is a shell script")
+	}
+	hub, repo := fakeGitHub(t), initRepo(t)
+	writeFile(t, repo, "a.js", line(40))
+	commitAll(t, repo, "one")
+	publish(t, hub, "sam/one", repo)
+	publish(t, hub, "sam/two", repo)
+	bin := t.TempDir()
+	gh := "#!/bin/sh\n[ \"$1\" = repo ] || exit 1\necho '[{\"nameWithOwner\":\"sam/one\"},{\"nameWithOwner\":\"sam/gone\"},{\"nameWithOwner\":\"sam/two\"}]'\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r, err := GitHub("@me", Options{}, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One key in two repositories is one key.
+	if p := paths(r); len(p) != 2 || p[0] != "sam/one/a.js" || p[1] != "sam/two/a.js" || r.Summary.Keys != 1 || r.Summary.Files != 2 {
+		t.Errorf("paths = %v summary = %+v", p, r.Summary)
+	}
+	if len(r.Repositories) != 2 || len(r.RepoErrors) != 1 || !strings.HasPrefix(r.RepoErrors[0], "sam/gone: ") {
+		t.Errorf("repositories = %v errors = %v", r.Repositories, r.RepoErrors)
+	}
+}

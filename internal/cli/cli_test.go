@@ -120,6 +120,10 @@ func TestBadFlagCombinationsExit2(t *testing.T) {
 		{"-o", filepath.Join(dir, "r.txt"), dir},
 		{"--install-hook", "--uninstall-hook", dir},
 		{dir, dir},
+		{"--github", "sam/app", dir},
+		{"--github", "sam/app", "--staged"},
+		{"--github", "sam/app", "--redact"},
+		{"--github", "not a repo"},
 	}
 	for _, args := range cases {
 		code, _, errOut := runCLI(args...)

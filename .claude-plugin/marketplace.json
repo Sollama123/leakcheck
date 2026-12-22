@@ -6,7 +6,7 @@
     {
       "name": "leakcheck",
       "source": "./",
-      "description": "Find leaked API keys in files, staged changes and git history. Offline, keys always masked."
+      "description": "Find leaked API keys in files, staged changes, git history and your GitHub repositories. Keys always masked."
     }
   ]
 }

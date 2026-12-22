@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"regexp"
 	"strings"
@@ -354,10 +355,64 @@ func TestHTMLReportStructure(t *testing.T) {
 	for _, s := range []string{
 		`<html lang="en">`, `<h1>2 leaked keys found</h1>`, r.Summary.Verdict, "Working tree (1)", "Git history (1)",
 		"older commits were NOT checked", "(history truncated)", "skipped 2 binary, 1 too large",
-		"a:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }", ".jump { display: none; }",
+		"a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }", ".jump { display: none; }",
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("HTML is missing %q", s)
+		}
+	}
+}
+
+func TestHTMLReportOfGitHubLinksToTheLine(t *testing.T) {
+	r := sampleReport()
+	r.Mode, r.Repositories, r.RepoErrors = "github", []string{"sam/app"}, []string{"sam/gone: not found"}
+	r.Findings[0].URL = "https://github.com/sam/app/blob/HEAD/config.js#L3"
+	out := renderHTML(t, r)
+	for _, s := range []string{`<a href="https://github.com/sam/app/blob/HEAD/config.js#L3"`, "Default branch (1)",
+		"History and other branches (1)", "1 GitHub repository", "NOT scanned: sam/gone: not found"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("HTML is missing %q", s)
+		}
+	}
+	r.Findings = nil
+	if out := renderHTML(t, r); !strings.Contains(out, "No leaked keys found in what was scanned") {
+		t.Error("an incomplete scan must not read as clean")
+	}
+}
+
+// WCAG AA asks for 4.5:1, in both colour schemes.
+func TestHTMLReportContrast(t *testing.T) {
+	schemes := strings.SplitN(htmlTemplate, "prefers-color-scheme: dark", 2)
+	luminance := func(css, name string) float64 {
+		m := regexp.MustCompile(`--` + name + `: #([0-9a-f]+);`).FindStringSubmatch(css)
+		if m == nil {
+			t.Fatalf("no colour --%s", name)
+		}
+		hex := m[1]
+		if len(hex) == 3 {
+			hex = string([]byte{hex[0], hex[0], hex[1], hex[1], hex[2], hex[2]})
+		}
+		var rgb [3]int
+		fmt.Sscanf(hex, "%02x%02x%02x", &rgb[0], &rgb[1], &rgb[2])
+		sum := 0.0
+		for i, weight := range []float64{0.2126, 0.7152, 0.0722} {
+			c := float64(rgb[i]) / 255
+			if c <= 0.04045 {
+				c /= 12.92
+			} else {
+				c = math.Pow((c+0.055)/1.055, 2.4)
+			}
+			sum += weight * c
+		}
+		return sum
+	}
+	for i, css := range schemes {
+		for _, pair := range strings.Fields("text/bg text/card ink/bg ink/card ink/chip ink/code muted/bg muted/card link/bg link/card link/code bad/bad-bg good/good-bg warn/warn-bg info/info-bg maybe/maybe-bg") {
+			fg, bg, _ := strings.Cut(pair, "/")
+			a, b := luminance(css, fg), luminance(css, bg)
+			if ratio := (math.Max(a, b) + 0.05) / (math.Min(a, b) + 0.05); ratio < 4.5 {
+				t.Errorf("scheme %d: %s has contrast %.2f", i, pair, ratio)
+			}
 		}
 	}
 }

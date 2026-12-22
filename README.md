@@ -3,10 +3,10 @@
 [![ci](https://github.com/Sollama123/leakcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/Sollama123/leakcheck/actions/workflows/ci.yml)
 ![Go 1.22+](https://img.shields.io/badge/go-1.22%2B-24292f)
 ![zero dependencies](https://img.shields.io/badge/dependencies-0-24292f)
-![network: never](https://img.shields.io/badge/network-never-24292f)
 
-A small, offline secret scanner for your files, staged changes and whole git
-history. One command, no account, no config, no dependencies, no network.
+A small secret scanner for your files, staged changes and whole git history, and
+for the code you already have on GitHub. One command, no account, no config, no
+dependencies. It works offline, except when you ask it to scan GitHub.
 
 ```
 $ leakcheck
@@ -48,6 +48,7 @@ leakcheck                   # everything in this folder
 leakcheck ~/code/app        # another folder, or one file
 leakcheck --staged          # only what you are about to commit
 leakcheck --since origin/main   # only the commits you are about to push
+leakcheck --github @me      # every repository you have on GitHub
 leakcheck --no-history      # skip git history
 git diff | leakcheck -      # text from another command
 leakcheck --redact app.log  # print a file with its keys masked, safe to share
@@ -61,7 +62,26 @@ leakcheck --sarif -o leakcheck.sarif   # for GitHub code scanning
 findings, **2** error. `--quiet` prints nothing but still writes the `-o` file.
 Color is used only in a terminal; `--no-color` or `NO_COLOR=1` turns it off.
 
-The HTML report is a single file with no scripts and no outside requests.
+The HTML report is a single file with no scripts and no outside requests. It
+follows your light or dark setting and prints well.
+
+### Scan the code you already have on GitHub
+
+```sh
+leakcheck --github owner/repo                   # or its URL
+leakcheck --github @me --html -o report.html    # all of yours, private ones too
+leakcheck --github some-account --no-history    # an account or organisation
+```
+
+Each repository is cloned with `git` into a private temporary folder, scanned with
+its history on every branch, and deleted. Every finding links to its line on
+GitHub. `@me`, accounts and private repositories use the
+[GitHub CLI](https://cli.github.com): run `gh auth login` once. A public
+repository needs only `git`.
+
+Forks are left out of an account scan; name one to scan it. Issues, wikis, gists,
+Actions logs and pull requests from forks are not scanned. If a repository cannot
+be cloned, the report says so and the exit code is not 0.
 
 `--redact` masks only what leakcheck recognises: read the result before you share it.
 
@@ -140,11 +160,11 @@ binary there.
 
 | Tool | What it does |
 |------|--------------|
-| `scan` | scan a folder or file: everything, files only, staged changes, or the commits since a revision |
+| `scan` | scan a folder, a file or a GitHub repository: everything, files only, staged changes, or the commits since a revision |
 | `check_text` | check text before it is written, committed or sent |
 
-Both are read-only, work offline and return masked keys with revoke links. The
-server runs as a child process of the client and opens no port. An answer lists
+Both are read-only and return masked keys with revoke links. Only a GitHub scan
+uses the network. The server runs as a child process of the client and opens no port. An answer lists
 at most 50 locations and says when there are more.
 
 For agents without MCP, copy [`skills/leakcheck`](skills/leakcheck/SKILL.md) into
@@ -215,7 +235,8 @@ A clean result means nothing matched, not that there is no secret.
 
 ## Privacy
 
-No network calls, no telemetry. The only program it runs is your local `git`.
+No telemetry, and nothing is uploaded. leakcheck contains no network code: it runs
+your local `git`, and only `--github` lets `git` and `gh` download from GitHub.
 Keys are masked in every output, including when a key is part of a file name;
 source lines are never echoed.
 

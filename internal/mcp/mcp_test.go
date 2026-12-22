@@ -146,12 +146,14 @@ func TestToolsReturnMaskedFindings(t *testing.T) {
 // Mistakes the model can fix come back as readable tool errors, never as clean.
 func TestToolErrorsAreReadable(t *testing.T) {
 	for want, params := range map[string]obj{
-		"no such":           callArgs("scan", obj{"path": filepath.Join(t.TempDir(), "nope")}),
-		"unknown field":     callArgs("scan", obj{"folder": "/"}),
-		"scope must be":     callArgs("scan", obj{"scope": "everything"}),
-		"needs git":         callArgs("scan", obj{"path": t.TempDir(), "since": "main"}),
-		"text is required":  callArgs("check_text", nil),
-		"invalid arguments": callArgs("check_text", obj{"text": 7}),
+		"no such":            callArgs("scan", obj{"path": filepath.Join(t.TempDir(), "nope")}),
+		"unknown field":      callArgs("scan", obj{"folder": "/"}),
+		"scope must be":      callArgs("scan", obj{"scope": "everything"}),
+		"needs git":          callArgs("scan", obj{"path": t.TempDir(), "since": "main"}),
+		"cannot be combined": callArgs("scan", obj{"github": "sam/app", "path": "/"}),
+		"not a GitHub":       callArgs("scan", obj{"github": "--upload-pack=x/y"}),
+		"text is required":   callArgs("check_text", nil),
+		"invalid arguments":  callArgs("check_text", obj{"text": 7}),
 	} {
 		r := talk(t, request(1, "tools/call", params))[0]
 		if r.Result["isError"] != true || !strings.Contains(resultText(r), want) && want != "no such" {
