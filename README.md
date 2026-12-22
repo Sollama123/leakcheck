@@ -1,8 +1,8 @@
 # leakcheck: find leaked API keys in your code, git history and GitHub repos
 
-[![Release](https://img.shields.io/github/v/release/Sollama123/leakcheck?color=0969da)](https://github.com/Sollama123/leakcheck/releases/latest)
-[![Go Reference](https://pkg.go.dev/badge/github.com/Sollama123/leakcheck.svg)](https://pkg.go.dev/github.com/Sollama123/leakcheck)
-[![License: MIT](https://img.shields.io/github/license/Sollama123/leakcheck?color=24292f)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/top-frame/leakcheck?color=0969da)](https://github.com/top-frame/leakcheck/releases/latest)
+[![Go Reference](https://pkg.go.dev/badge/github.com/top-frame/leakcheck.svg)](https://pkg.go.dev/github.com/top-frame/leakcheck)
+[![License: MIT](https://img.shields.io/github/license/top-frame/leakcheck?color=24292f)](LICENSE)
 
 leakcheck is a small, free secret scanner. It finds API keys, tokens, passwords
 and private keys in your files, your staged changes, your whole git history and
@@ -36,17 +36,17 @@ CRITICAL  OpenRouter API key  sk-or-v1…96fb
 Try it on the current folder without installing it (needs [Go](https://go.dev/dl/) 1.22 or newer):
 
 ```sh
-go run github.com/Sollama123/leakcheck@latest
+go run github.com/top-frame/leakcheck@latest
 ```
 
 Install it:
 
 ```sh
-go install github.com/Sollama123/leakcheck@latest   # lands in $(go env GOPATH)/bin
+go install github.com/top-frame/leakcheck@latest   # lands in $(go env GOPATH)/bin
 ```
 
 No Go? Download the macOS, Linux or Windows binary from the
-[latest release](https://github.com/Sollama123/leakcheck/releases/latest) and
+[latest release](https://github.com/top-frame/leakcheck/releases/latest) and
 check it against `SHA256SUMS`. History and staged changes need Git 2.25 or newer;
 a plain folder works without git.
 
@@ -143,7 +143,7 @@ With the [pre-commit](https://pre-commit.com) framework instead:
 
 ```yaml
 repos:
-  - repo: https://github.com/Sollama123/leakcheck
+  - repo: https://github.com/top-frame/leakcheck
     rev: v0.2.0
     hooks:
       - id: leakcheck
@@ -158,7 +158,7 @@ In Claude Code, install the plugin. It contains the skill and the MCP server and
 needs `leakcheck` on your `PATH`:
 
 ```
-/plugin marketplace add Sollama123/leakcheck
+/plugin marketplace add top-frame/leakcheck
 /plugin install leakcheck@leakcheck
 ```
 
@@ -193,7 +193,7 @@ the agent's skills folder. It uses the command line.
 - uses: actions/checkout@v5
   with:
     fetch-depth: 0          # without this there is no history to scan
-- uses: Sollama123/leakcheck@v0.2.0
+- uses: top-frame/leakcheck@v0.2.0
   with:
     args: ""                # e.g. --baseline .leakcheck-baseline.json
 ```
@@ -286,7 +286,7 @@ Pick another tool if you need more:
 ## Contributing
 
 A missed key format or a false alarm is the most useful thing to
-[report](https://github.com/Sollama123/leakcheck/issues/new/choose). Never paste a
+[report](https://github.com/top-frame/leakcheck/issues/new/choose). Never paste a
 real key. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add a rule.
 
 ## License

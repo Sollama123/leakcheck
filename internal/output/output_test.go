@@ -11,8 +11,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/Sollama123/leakcheck/internal/patterns"
-	"github.com/Sollama123/leakcheck/internal/scan"
+	"github.com/top-frame/leakcheck/internal/patterns"
+	"github.com/top-frame/leakcheck/internal/scan"
 )
 
 func sampleReport() *scan.Report {

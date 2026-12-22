@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sollama123/leakcheck/internal/patterns"
+	"github.com/top-frame/leakcheck/internal/patterns"
 )
 
 // Run scans opts.Path (a directory or one file) and returns a report. Something

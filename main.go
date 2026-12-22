@@ -6,7 +6,7 @@ package main
 import (
 	"os"
 
-	"github.com/Sollama123/leakcheck/internal/cli"
+	"github.com/top-frame/leakcheck/internal/cli"
 )
 
 func main() {

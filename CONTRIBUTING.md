@@ -1,7 +1,7 @@
 # Contributing to leakcheck
 
 Bug reports, missed key formats and false alarms are welcome as
-[issues](https://github.com/Sollama123/leakcheck/issues/new/choose). **Never paste
+[issues](https://github.com/top-frame/leakcheck/issues/new/choose). **Never paste
 a real key**, not even a revoked one: describe its shape instead, for example
 "`abc_` and then 32 letters and digits".
 

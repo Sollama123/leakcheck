@@ -15,8 +15,8 @@ import (
 	"io"
 	"path/filepath"
 
-	"github.com/Sollama123/leakcheck/internal/output"
-	"github.com/Sollama123/leakcheck/internal/scan"
+	"github.com/top-frame/leakcheck/internal/output"
+	"github.com/top-frame/leakcheck/internal/scan"
 )
 
 const (

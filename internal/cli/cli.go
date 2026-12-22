@@ -10,10 +10,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Sollama123/leakcheck/internal/hook"
-	"github.com/Sollama123/leakcheck/internal/mcp"
-	"github.com/Sollama123/leakcheck/internal/output"
-	"github.com/Sollama123/leakcheck/internal/scan"
+	"github.com/top-frame/leakcheck/internal/hook"
+	"github.com/top-frame/leakcheck/internal/mcp"
+	"github.com/top-frame/leakcheck/internal/output"
+	"github.com/top-frame/leakcheck/internal/scan"
 )
 
 const usageText = `leakcheck: find leaked API keys before you push. Keys stay masked.

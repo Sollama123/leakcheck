@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sollama123/leakcheck/internal/patterns"
-	"github.com/Sollama123/leakcheck/internal/scan"
+	"github.com/top-frame/leakcheck/internal/patterns"
+	"github.com/top-frame/leakcheck/internal/scan"
 )
 
 func cliTestSecret(prefix string, n int) string {

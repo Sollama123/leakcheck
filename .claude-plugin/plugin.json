@@ -3,8 +3,8 @@
   "version": "0.2.0",
   "description": "Find leaked API keys in files, staged changes, git history and your GitHub repositories. Keys always masked. Needs the leakcheck command on your PATH.",
   "author": { "name": "Sollama123", "url": "https://github.com/Sollama123" },
-  "homepage": "https://github.com/Sollama123/leakcheck",
-  "repository": "https://github.com/Sollama123/leakcheck",
+  "homepage": "https://github.com/top-frame/leakcheck",
+  "repository": "https://github.com/top-frame/leakcheck",
   "license": "MIT",
   "keywords": ["security", "secrets", "secret-scanner", "secret-scanning", "api-keys", "leaked-keys", "credentials", "git", "pre-commit", "mcp"],
   "mcpServers": {

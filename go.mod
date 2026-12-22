@@ -1,3 +1,3 @@
-module github.com/Sollama123/leakcheck
+module github.com/top-frame/leakcheck
 
 go 1.22

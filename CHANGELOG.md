@@ -3,6 +3,13 @@
 All notable changes to leakcheck are recorded here. The JSON report shape is
 versioned by `schema_version` (currently `2`).
 
+## [0.2.1] - 2026-12-22
+
+### Changed
+
+- Repository moved to `github.com/top-frame/leakcheck`. Module path, install commands
+  and links now use it; the old `Sollama123/leakcheck` location redirects.
+
 ## [0.2.0] - 2026-12-22
 
 First stable release of the 0.2 line. It also contains everything listed under
