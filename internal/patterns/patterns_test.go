@@ -66,6 +66,15 @@ type patternCases struct {
 
 const envValue = "v7kNf92Aq3mZp8Lx4Rt6Wy2Bc"
 
+// findIn runs one pattern on its own, without the overlap rule.
+func findIn(p *Pattern, line, path string) []Hit {
+	if p.PathRegex != nil && !p.PathRegex.MatchString(path) {
+		return nil
+	}
+	first, _, _ := strings.Cut(line, "\n")
+	return p.find(line, 0, len(first), path)
+}
+
 func casesByID() map[string]patternCases {
 	urlPassword := fake("", 20)
 	return map[string]patternCases{
@@ -285,42 +294,113 @@ func casesByID() map[string]patternCases {
 		},
 		"private-key": {
 			positives: []patternCase{
-				{line: pemHeader("RSA PRIVATE KEY"), secret: pemHeader("RSA PRIVATE KEY")},
-				{line: pemHeader("PRIVATE KEY"), secret: pemHeader("PRIVATE KEY")},
-				{line: pemHeader("EC PRIVATE KEY"), secret: pemHeader("EC PRIVATE KEY")},
-				{line: pemHeader("OPENSSH PRIVATE KEY"), secret: pemHeader("OPENSSH PRIVATE KEY")},
-				{line: pemHeader("ENCRYPTED PRIVATE KEY"), secret: pemHeader("ENCRYPTED PRIVATE KEY")},
-				{line: pemHeader("PGP PRIVATE KEY BLOCK"), secret: pemHeader("PGP PRIVATE KEY BLOCK")},
+				{line: pemHeader("RSA PRIVATE KEY") + "\n" + fake("MII", 61), secret: pemHeader("RSA PRIVATE KEY")},
+				{line: pemHeader("PRIVATE KEY") + "\n" + fake("MII", 61), secret: pemHeader("PRIVATE KEY")},
+				{line: pemHeader("EC PRIVATE KEY") + "\n" + fake("MII", 61), secret: pemHeader("EC PRIVATE KEY")},
+				{line: pemHeader("OPENSSH PRIVATE KEY") + "\n" + fake("MII", 61), secret: pemHeader("OPENSSH PRIVATE KEY")},
+				{line: pemHeader("ENCRYPTED PRIVATE KEY") + "\n" + fake("MII", 61), secret: pemHeader("ENCRYPTED PRIVATE KEY")},
+				{line: pemHeader("PGP PRIVATE KEY BLOCK") + "\n" + fake("MII", 61), secret: pemHeader("PGP PRIVATE KEY BLOCK")},
 			},
 			negatives: []patternCase{
-				{line: pemHeader("PUBLIC KEY")},
-				{line: pemHeader("CERTIFICATE")},
-				{line: pemHeader("RSA PUBLIC KEY")},
+				{line: pemHeader("PUBLIC KEY") + "\n" + fake("MII", 61)},
+				{line: pemHeader("CERTIFICATE") + "\n" + fake("MII", 61)},
+				{line: pemHeader("PRIVATE KEY")},
+				{line: `if strings.HasPrefix(s, "` + pemHeader("PRIVATE KEY") + `") {`},
 				{line: "-----END " + "PRIVATE KEY-----"},
 			},
 		},
-		"env-high-entropy": {
+		"generic-secret": {
 			positives: []patternCase{
-				{line: `OPENAI_API_KEY=` + envValue, secret: envValue, path: ".env"},
-				{line: `api_key=` + envValue, secret: envValue, path: ".env"},
-				{line: `DB_PASSWORD=` + envValue, secret: envValue, path: ".env.local"},
-				{line: `export MY_TOKEN="` + envValue + `"`, secret: envValue, path: "prod.env"},
-				{line: `SECRET_KEY=` + envValue, secret: envValue, path: "config/.env.production"},
-				{line: `_API_KEY=` + envValue, secret: envValue, path: ".env"},
+				{line: `OPENAI_KEY=` + envValue, secret: envValue, path: ".env"},
+				{line: `export MY_TOKEN="` + envValue + `"`, secret: envValue},
+				{line: `  client_secret: ` + envValue, secret: envValue, path: "values.yaml"},
+				{line: `apiKey: "` + envValue + `",`, secret: envValue},
+				{line: `"auth_token": "` + envValue + `"`, secret: envValue},
+				{line: `define('AUTH_KEY', '` + envValue + `');`, secret: envValue},
+				{line: `"Server=db;Password=` + envValue + `;"`, secret: envValue},
 				{line: `PASSWD=` + envValue, secret: envValue, path: ".env"},
 			},
 			negatives: []patternCase{
 				{line: `MONKEY=` + envValue, path: ".env"},
 				{line: `KEYBOARD=` + envValue, path: ".env"},
 				{line: `TOKENIZER=` + envValue, path: ".env"},
-				{line: `OPENAI_API_KEY=` + envValue, path: "src/app.js"},
+				{line: `API_KEY=` + envValue, path: "src/app.js"},
+				{line: `public_key = "` + envValue + `"`},
+				{line: `token_type = "` + envValue + `"`},
+				{line: `password = "` + envValue + ` is wrong"`},
 				{line: `API_KEY=your-key-here-please-change-me`, path: ".env"},
 				{line: `API_KEY=` + strings.Repeat("a", 30), path: ".env"},
-				{line: `API_KEY=` + strings.Repeat("ab12", 8), path: ".env"},
-				{line: `API_KEY=short`, path: ".env"},
 				{line: `API_KEY=abcdefghijklmnopqrstuvwx`, path: ".env"},
 				{line: `API_KEY=test_9fK2mQ7xR4vT8wZ3nB6c`, path: ".env"},
 			},
+		},
+		"google-oauth": {
+			positives: []patternCase{{line: `k = "` + fake("GOCSPX-", 28) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("GOCSPX-", 28))[:12] + `"`}},
+		},
+		"gitlab": {
+			positives: []patternCase{{line: `k = "` + fake("glpat-", 20) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("glpat-", 20))[:12] + `"`}},
+		},
+		"slack-webhook": {
+			positives: []patternCase{{line: `k = "` + "https://hooks.slack.com/services/" + fakeUpper("T", 10) + "/" + fakeUpper("B", 10) + "/" + fake("", 24) + `"`}},
+			negatives: []patternCase{{line: `k = "` + ("https://hooks.slack.com/services/" + fakeUpper("T", 10) + "/" + fakeUpper("B", 10) + "/" + fake("", 24))[:12] + `"`}},
+		},
+		"stripe-webhook": {
+			positives: []patternCase{{line: `k = "` + fake("whsec_", 32) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("whsec_", 32))[:12] + `"`}},
+		},
+		"sendgrid": {
+			positives: []patternCase{{line: `k = "` + fake("SG.", 22) + "." + fake("", 43) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("SG.", 22) + "." + fake("", 43))[:12] + `"`}},
+		},
+		"telegram": {
+			positives: []patternCase{{line: `k = "` + "8812093" + "441:" + fake("AA", 33) + `"`}},
+			negatives: []patternCase{{line: `k = "` + ("8812093" + "441:" + fake("AA", 33))[:12] + `"`}},
+		},
+		"pypi": {
+			positives: []patternCase{{line: `k = "` + fake("pypi-AgEIcHlwaS5vcmc", 80) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("pypi-AgEIcHlwaS5vcmc", 80))[:12] + `"`}},
+		},
+		"huggingface": {
+			positives: []patternCase{{line: `k = "` + fake("hf_", 34) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("hf_", 34))[:12] + `"`}},
+		},
+		"groq": {
+			positives: []patternCase{{line: `k = "` + fake("gsk_", 52) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("gsk_", 52))[:12] + `"`}},
+		},
+		"replicate": {
+			positives: []patternCase{{line: `k = "` + fake("r8_", 37) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("r8_", 37))[:12] + `"`}},
+		},
+		"xai": {
+			positives: []patternCase{{line: `k = "` + fake("xai-", 80) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("xai-", 80))[:12] + `"`}},
+		},
+		"digitalocean": {
+			positives: []patternCase{{line: `k = "` + fakeHex("dop_v1_", 64) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fakeHex("dop_v1_", 64))[:12] + `"`}},
+		},
+		"shopify": {
+			positives: []patternCase{{line: `k = "` + fakeHex("shpat_", 32) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fakeHex("shpat_", 32))[:12] + `"`}},
+		},
+		"linear": {
+			positives: []patternCase{{line: `k = "` + fake("lin_api_", 40) + `"`}},
+			negatives: []patternCase{{line: `k = "` + (fake("lin_api_", 40))[:12] + `"`}},
+		},
+		"aws-secret": {
+			positives: []patternCase{{line: `aws_secret_access_key = ` + fake("", 40)}},
+			negatives: []patternCase{{line: `aws_secret_access_key = os.environ["X"]`}},
+		},
+		"azure-storage": {
+			positives: []patternCase{{line: `AccountName=a;AccountKey=` + fake("", 86) + `==;`}},
+			negatives: []patternCase{{line: `AccountKey=<your key>`}},
+		},
+		"jwt": {
+			positives: []patternCase{{line: `t = "` + jwtWithRole("admin") + `"`}},
+			negatives: []patternCase{{line: `t = "` + jwtWithRole("anon") + `"`}},
 		},
 	}
 }
@@ -369,7 +449,7 @@ func TestPatternsPositiveAndNegative(t *testing.T) {
 			if path == "" {
 				path = "src/app.js"
 			}
-			hits := p.FindIn(c.line, path)
+			hits := findIn(p, c.line, path)
 			if len(hits) != 1 {
 				t.Errorf("%s: positive line %q: want 1 hit, got %d", p.ID, c.line, len(hits))
 				continue
@@ -399,7 +479,7 @@ func TestPatternsPositiveAndNegative(t *testing.T) {
 			if path == "" {
 				path = "src/app.js"
 			}
-			if hits := p.FindIn(c.line, path); len(hits) != 0 {
+			if hits := findIn(p, c.line, path); len(hits) != 0 {
 				t.Errorf("%s: negative line %q matched: %q", p.ID, c.line, hits[0].Secret)
 			}
 		}
@@ -408,13 +488,13 @@ func TestPatternsPositiveAndNegative(t *testing.T) {
 
 func TestScanLineDedupePrefersSpecificPattern(t *testing.T) {
 	line := `OPENAI_API_KEY=` + fake("sk-proj-", 48)
-	hits := ScanLine(line, ".env")
+	hits := ScanText(line, ".env")
 	if len(hits) != 1 || hits[0].Pattern.ID != "openai" {
 		t.Fatalf("want only the openai hit on a .env line, got %d hits: %+v", len(hits), hits)
 	}
 
 	line = `const url = "https://deploy:` + fake("ghp_", 36) + `@example.com";`
-	hits = ScanLine(line, "src/app.js")
+	hits = ScanText(line, "src/app.js")
 	if len(hits) != 1 || hits[0].Pattern.ID != "github-classic" || hits[0].Secret != line[len("const url = \"https://deploy:"):len(line)-len("@example.com\";")] {
 		t.Fatalf("want only the github-classic hit inside the URL, got %d hits: %+v", len(hits), hits)
 	}
@@ -424,7 +504,7 @@ func TestScanLineReturnsHitsSortedByPosition(t *testing.T) {
 	first := fake("sk-or-v1-", 40)
 	second := fake("AIza", 35)
 	line := `const a = "` + first + `", b = "` + second + `";`
-	hits := ScanLine(line, "config.js")
+	hits := ScanText(line, "config.js")
 	if len(hits) != 2 {
 		t.Fatalf("want 2 hits, got %d", len(hits))
 	}
@@ -458,16 +538,12 @@ func TestMask(t *testing.T) {
 	if want := long[:8] + "…" + long[36:]; Mask(long) != want {
 		t.Fatalf("long mask = %q, want first 8 … last 4 (%q)", Mask(long), want)
 	}
-	if got := Mask("ab"); got != "…" {
-		t.Fatalf("Mask(2 chars) = %q, want …", got)
+	// Short values are passwords as often as keys: show almost nothing.
+	for in, want := range map[string]string{"": "…", "abc": "…", "hunter2!": "hu…", "abcdefghij0123456789": "abcd…89"} {
+		if got := Mask(in); got != want {
+			t.Fatalf("Mask(%q) = %q, want %q", in, got, want)
+		}
 	}
-	if got := Mask("abc"); got != "…c" {
-		t.Fatalf("Mask(3 chars) = %q, want …c", got)
-	}
-	if got := Mask(""); got != "…" {
-		t.Fatalf("Mask(empty) = %q, want …", got)
-	}
-	// Multi-byte input must be cut on rune boundaries and never shown whole.
 	multi := "sk-é-é-é-é-é-é-é-é-é-é-é-é"
 	got := Mask(multi)
 	if !utf8.ValidString(got) || got == multi || !strings.Contains(got, "…") {
@@ -524,14 +600,14 @@ func TestEnvEntropyRuleThresholds(t *testing.T) {
 		`FEATURE_FLAGS=a,b,c`,
 	}
 	for _, line := range quiet {
-		if hits := ScanLine(line, ".env"); len(hits) != 0 {
+		if hits := ScanText(line, ".env"); len(hits) != 0 {
 			t.Errorf("quiet .env line %q was flagged: %s", line, hits[0].Pattern.ID)
 		}
 	}
 	// A long random value under a secret-ish name in an env file is flagged.
 	line := `JWT_SECRET=` + envValue
-	hits := ScanLine(line, ".env")
-	if len(hits) != 1 || hits[0].Pattern.ID != "env-high-entropy" {
-		t.Fatalf("want env-high-entropy hit, got %+v", hits)
+	hits := ScanText(line, ".env")
+	if len(hits) != 1 || hits[0].Pattern.ID != "generic-secret" {
+		t.Fatalf("want generic-secret hit, got %+v", hits)
 	}
 }

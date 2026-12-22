@@ -31,16 +31,17 @@ func block(binary string) string {
 		`  _leakcheck_bin=` + q,
 		`fi`,
 		`if [ -n "$_leakcheck_bin" ]; then`,
-		`  "$_leakcheck_bin" --staged --quiet "$(git rev-parse --show-toplevel)"`,
+		`  "$_leakcheck_bin" --staged "$(git rev-parse --show-toplevel)" >&2`,
 		`  _leakcheck_status=$?`,
 		`  if [ "$_leakcheck_status" -eq 1 ]; then`,
-		`    echo "leakcheck: possible secret in staged changes - commit blocked." >&2`,
-		`    echo "leakcheck: run 'leakcheck --staged' to see it and where to revoke it." >&2`,
+		`    echo "leakcheck: commit blocked. To commit anyway: git commit --no-verify" >&2`,
 		`    exit 1`,
 		`  elif [ "$_leakcheck_status" -ne 0 ]; then`,
 		`    echo "leakcheck: scanner error (exit $_leakcheck_status) - commit blocked." >&2`,
 		`    exit "$_leakcheck_status"`,
 		`  fi`,
+		`else`,
+		`  echo "leakcheck: not found, staged changes were NOT checked." >&2`,
 		`fi`,
 		endMarker,
 	}, "\n") + "\n"
@@ -101,7 +102,7 @@ func Install(target string) (string, error) {
 		if err := os.WriteFile(hp, []byte("#!/bin/sh\n"+blk), 0o755); err != nil {
 			return "", err
 		}
-		return "installed pre-commit hook: " + hp, nil
+		return "installed pre-commit hook: " + hp + sharedNote(target, hp), nil
 	}
 
 	lines := splitLines(string(data))
@@ -121,6 +122,28 @@ func Install(target string) (string, error) {
 	default:
 		return "", fmt.Errorf("pre-commit hook already exists and was not written by leakcheck: %s\nRefusing to modify it. To wire leakcheck in yourself, add this block to it:\n\n%s", hp, blk)
 	}
+}
+
+// sharedNote warns when core.hooksPath puts the hook outside this repository.
+func sharedNote(target, hp string) string {
+	out, err := exec.Command("git", "-C", target, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir").Output()
+	if err != nil {
+		return ""
+	}
+	dir := resolve(filepath.Dir(hp))
+	for _, root := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if strings.HasPrefix(dir+string(filepath.Separator), resolve(root)+string(filepath.Separator)) {
+			return ""
+		}
+	}
+	return "\nnote: core.hooksPath points outside this repository, so every repository using that folder now runs leakcheck."
+}
+
+func resolve(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
 }
 
 // Uninstall removes only leakcheck's marked block. If the hook file was ours

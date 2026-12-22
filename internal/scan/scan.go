@@ -1,19 +1,22 @@
 package scan
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/Sollama123/leakcheck/internal/patterns"
 )
 
-// Run scans opts.Path and returns a report. A directory that is not a git
-// repository is not an error: its files are scanned and history is skipped.
+// Run scans opts.Path (a directory or one file) and returns a report. Something
+// that is not in a git repository is not an error: history is just skipped.
 func Run(opts Options) (*Report, error) {
 	if opts.Path == "" {
 		opts.Path = "."
@@ -26,89 +29,183 @@ func Run(opts Options) (*Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", opts.Path, err)
 	}
-	if !fi.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory", opts.Path)
-	}
 	if opts.MaxFileBytes <= 0 {
 		opts.MaxFileBytes = defaultMaxFileBytes
 	}
-	if opts.MaxHistoryCommits <= 0 {
-		opts.MaxHistoryCommits = defaultMaxHistoryCommits
+	// The path you name is followed if it is a symlink; links found inside are not.
+	target, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", opts.Path, err)
 	}
-	if opts.MaxHistoryBytes <= 0 {
-		opts.MaxHistoryBytes = defaultMaxHistoryBytes
+	root, only := target, ""
+	if !fi.IsDir() {
+		if opts.Staged {
+			return nil, fmt.Errorf("--staged takes a folder, not a file: %s", opts.Path)
+		}
+		root, only = filepath.Dir(target), filepath.Base(target)
 	}
 
-	ig, err := loadIgnore(filepath.Join(abs, ignoreFileName))
+	ig, err := loadIgnore(filepath.Join(root, ignoreFileName))
 	if err != nil {
 		return nil, err
 	}
 
-	repo := isRepo(abs)
+	repo := false
+	if only == "" {
+		if repo, err = isRepo(root); err != nil {
+			return nil, err
+		}
+	}
 	r := &Report{
 		SchemaVersion: SchemaVersion,
 		Tool:          "leakcheck",
 		ToolVersion:   Version,
-		ScannedPath:   abs,
+		ScannedPath:   redactPath(abs),
 		Mode:          "tree",
 		Repository:    repo,
 		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
 		Findings:      []Finding{},
 	}
 
-	if opts.Staged {
-		if !repo {
-			return nil, fmt.Errorf("not a git repository: %s (--staged needs git)", abs)
+	var found []Finding // tree first, then staged, then history newest to oldest
+	if !opts.Staged {
+		var files []string
+		if only != "" {
+			files = []string{only}
+		} else if files, err = listFiles(root, repo, &r.Skipped.Unreadable); err != nil {
+			return nil, err
 		}
-		r.Mode = "staged"
-		res, err := scanStaged(abs, ig)
+		found = scanTree(root, files, ig, opts.MaxFileBytes, r)
+	} else if !repo {
+		return nil, fmt.Errorf("not a git repository: %s (--staged needs git)", abs)
+	}
+
+	// A secret can be in the index after it has left the working tree, so the
+	// default scan reads staged changes too.
+	if repo {
+		files, err := scanStaged(root, ig, r, &found)
 		if err != nil {
 			return nil, err
 		}
-		r.Findings = res.Findings
-		r.FilesScanned = len(res.Files)
-		r.finish()
-		return r, nil
+		if opts.Staged {
+			r.Mode, r.FilesScanned = "staged", files
+		} else if !opts.NoHistory {
+			r.Mode = "tree+history"
+			if err := scanHistory(root, ig, r, &found); err != nil {
+				return nil, err
+			}
+		}
 	}
 
-	treeFindings, err := scanTree(abs, repo, ig, opts, r)
+	baseline, err := loadBaseline(opts.Baseline)
 	if err != nil {
 		return nil, err
 	}
-	r.Findings = append(r.Findings, treeFindings...)
-
-	if repo && !opts.NoHistory {
-		r.Mode = "tree+history"
-		res, err := scanHistory(abs, ig, opts.MaxHistoryCommits, opts.MaxHistoryBytes)
-		if err != nil {
-			return nil, err
-		}
-		r.Findings = append(r.Findings, res.Findings...)
-		r.CommitsScanned = res.Commits
-		r.HistoryTruncated = res.Truncated
-	}
-
-	r.finish()
+	r.finish(found, baseline)
 	return r, nil
 }
 
-func (r *Report) finish() {
-	files := make(map[string]struct{}, len(r.Findings))
-	for _, f := range r.Findings {
-		files[f.Path] = struct{}{}
+// finish merges repeats of a secret in a file into one finding, drops
+// baselined ones, orders by severity and writes the summary.
+func (r *Report) finish(found []Finding, baseline map[string]bool) {
+	index := map[[2]string]int{}
+	var all []Finding
+	for _, f := range found {
+		key := [2]string{f.secret, f.Path}
+		i, seen := index[key]
+		if !seen {
+			index[key] = len(all)
+			all = append(all, f)
+		} else if f.Source == "history" { // older each time
+			all[i].Commit, all[i].Date = f.Commit, f.Date
+			if all[i].Source == "history" {
+				all[i].Line = f.Line
+			}
+		}
 	}
-	r.Summary.Keys = len(r.Findings)
-	r.Summary.Files = len(files)
-	r.Summary.Verdict = SummarySentence(r.Summary.Keys, r.Summary.Files)
+
+	worst := map[string]int{} // one rank per secret keeps its locations together
+	for _, f := range all {
+		if n := rank(f.Severity); n > worst[f.secret] {
+			worst[f.secret] = n
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		if worst[a.secret] != worst[b.secret] {
+			return worst[a.secret] > worst[b.secret]
+		}
+		if a.secret != b.secret {
+			return a.secret < b.secret
+		}
+		return a.Path < b.Path
+	})
+
+	keys, files := map[string]bool{}, map[string]bool{}
+	for _, f := range all {
+		sum := sha256.Sum256([]byte(f.Pattern + "\x00" + f.Path + "\x00" + f.secret))
+		f.Fingerprint = hex.EncodeToString(sum[:8])
+		if baseline[f.Fingerprint] {
+			r.Baselined++
+			continue
+		}
+		f.Path = redactPath(f.Path)
+		keys[f.secret], files[f.Path] = true, true
+		r.Findings = append(r.Findings, f)
+	}
+	r.Summary = Summary{Keys: len(keys), Files: len(files), Verdict: SummarySentence(len(keys), len(files))}
+}
+
+func rank(severity string) int {
+	switch severity {
+	case patterns.SeverityCritical:
+		return 4
+	case patterns.SeverityHigh:
+		return 3
+	case patterns.SeverityPossible:
+		return 2
+	}
+	return 1
+}
+
+// redactPath masks a key that is part of a file or folder name.
+func redactPath(path string) string {
+	for _, h := range patterns.ScanText(path, "") {
+		path = strings.ReplaceAll(path, h.Secret, h.Masked)
+	}
+	return path
+}
+
+// loadBaseline reads the fingerprints from a report saved with --json -o.
+func loadBaseline(path string) (map[string]bool, error) {
+	if path == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("baseline: %w", err)
+	}
+	var saved Report
+	err = json.Unmarshal(data, &saved)
+	if err == nil && saved.Tool != "leakcheck" {
+		err = errors.New("not a leakcheck report")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("baseline %s: %w (create one with: leakcheck --json -o %s)", path, err, path)
+	}
+	known := map[string]bool{}
+	for _, f := range saved.Findings {
+		known[f.Fingerprint] = true
+	}
+	return known, nil
 }
 
 // SummarySentence is the one-line verdict shown at the end of every report.
 func SummarySentence(keys, files int) string {
 	if keys == 0 {
-		return "0 keys in 0 files. Nothing to revoke."
+		return "No keys found."
 	}
-	return fmt.Sprintf("%d %s in %d %s. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate.",
-		keys, plural("key", "keys", keys), files, plural("file", "files", files))
+	return fmt.Sprintf("%d %s in %d %s.", keys, plural("key", "keys", keys), files, plural("file", "files", files))
 }
 
 func plural(one, many string, n int) string {
@@ -118,30 +215,23 @@ func plural(one, many string, n int) string {
 	return many
 }
 
-// scanText checks every line of text and returns findings with redacted
-// context. commit and date are empty for working-tree and staged scans.
-func scanText(text, path, source, commit, date string) []Finding {
-	var out []Finding
-	lines := strings.Split(text, "\n")
-	for i, raw := range lines {
-		line := strings.TrimSuffix(raw, "\r")
-		out = append(out, scanOneLine(line, path, source, commit, date, i+1)...)
-	}
-	return out
+// SameKey reports whether two findings are the same secret. Masked values are
+// too short to tell secrets apart.
+func (f Finding) SameKey(g Finding) bool {
+	return f.Pattern == g.Pattern && f.Masked == g.Masked && f.secret == g.secret
 }
 
-// scanOneLine checks a single line and stamps it with lineNo.
-func scanOneLine(line, path, source, commit, date string, lineNo int) []Finding {
-	if hasInlineAllow(line) {
-		return nil
-	}
-	hits := patterns.ScanLine(line, path)
-	if len(hits) == 0 {
-		return nil
-	}
-	contexts := contextsForLine(line, hits)
-	out := make([]Finding, 0, len(hits))
-	for j, h := range hits {
+// scanText checks consecutive lines, the first of which is line number first.
+func scanText(text, path, source, commit, date string, first int) []Finding {
+	var out []Finding
+	var lines []string
+	for _, h := range patterns.ScanText(text, path) {
+		if lines == nil {
+			lines = strings.Split(text, "\n")
+		}
+		if hasInlineAllow(lines[h.Line-1]) {
+			continue
+		}
 		out = append(out, Finding{
 			Pattern:     h.Pattern.ID,
 			Description: h.Pattern.Description,
@@ -149,105 +239,13 @@ func scanOneLine(line, path, source, commit, date string, lineNo int) []Finding 
 			Masked:      h.Masked,
 			Source:      source,
 			Path:        path,
-			Line:        lineNo,
+			Line:        first + h.Line - 1,
 			Commit:      commit,
 			Date:        date,
-			Context:     contexts[j],
 			RevokeURL:   h.Pattern.RevokeURL,
 			Advice:      h.Pattern.Advice,
+			secret:      strings.Clone(h.Secret), // do not pin the whole file in memory
 		})
 	}
 	return out
-}
-
-// contextsForLine builds one redacted, windowed context string per hit. Every
-// secret on the line is masked, so no context line can leak a neighbouring key.
-func contextsForLine(line string, hits []patterns.Hit) []string {
-	var sb strings.Builder
-	sb.Grow(len(line) + len(hits)*8)
-	prev := 0
-	positions := make([]int, len(hits))
-	for i, h := range hits {
-		if h.Start < prev || h.End > len(line) {
-			positions[i] = -1
-			continue
-		}
-		sb.WriteString(line[prev:h.Start])
-		positions[i] = sb.Len()
-		sb.WriteString(h.Masked)
-		prev = h.End
-	}
-	sb.WriteString(line[prev:])
-	redacted := sb.String()
-
-	out := make([]string, len(hits))
-	for i, h := range hits {
-		pos, maskLen := positions[i], len(h.Masked)
-		if pos < 0 || pos+maskLen > len(redacted) {
-			pos, maskLen = 0, 1
-		}
-		out[i] = contextWindow(redacted, pos, maskLen)
-	}
-	return out
-}
-
-// contextWindow trims and shortens a line around the masked secret so long
-// (minified) lines stay readable, replacing tabs and control characters.
-func contextWindow(s string, bytePos, byteLen int) string {
-	all := []rune(s)
-	rpos := utf8.RuneCountInString(s[:bytePos])
-	rmask := utf8.RuneCountInString(s[bytePos : bytePos+byteLen])
-	start, end := 0, len(all)
-	for start < end && unicode.IsSpace(all[start]) {
-		start++
-	}
-	for end > start && unicode.IsSpace(all[end-1]) {
-		end--
-	}
-	if start >= end {
-		return ""
-	}
-	rpos -= start // position relative to the trimmed window
-
-	const before, after = 48, 64
-	prefix, suffix := "", ""
-	length := end - start
-	if length > before+after+rmask {
-		ws := rpos - before
-		if ws < 0 {
-			ws = 0
-		}
-		we := ws + before + rmask + after
-		if we > length {
-			we = length
-			ws = we - (before + rmask + after)
-			if ws < 0 {
-				ws = 0
-			}
-		}
-		if ws > 0 {
-			prefix = "…"
-			ws++
-		}
-		if we < length {
-			suffix = "…"
-			we--
-		}
-		start += ws
-		end = start + (we - ws)
-	}
-	var b strings.Builder
-	b.WriteString(prefix)
-	for _, c := range all[start:end] {
-		switch {
-		case c == '\t':
-			b.WriteString("  ")
-		case c < 0x20 || c == 0x7f:
-			b.WriteByte(' ')
-		default:
-			b.WriteRune(c)
-		}
-	}
-	b.WriteString(suffix)
-	return strings.TrimSpace(b.String())
 }

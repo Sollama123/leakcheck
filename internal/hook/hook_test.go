@@ -58,8 +58,8 @@ func TestInstallIsIdempotentAndExecutable(t *testing.T) {
 		"#!/bin/sh\n",
 		beginMarker,
 		endMarker,
-		`--staged --quiet "$(git rev-parse --show-toplevel)"`,
-		"leakcheck: run 'leakcheck --staged'",
+		`--staged "$(git rev-parse --show-toplevel)" >&2`,
+		"leakcheck: commit blocked.",
 	} {
 		if !strings.Contains(content, want) {
 			t.Errorf("hook is missing %q\n%s", want, content)
@@ -224,5 +224,19 @@ func TestShellQuoteHandlesSingleQuotes(t *testing.T) {
 	out, err := exec.Command("sh", "-c", "x="+shellQuote("a'b c")+`; printf %s "$x"`).CombinedOutput()
 	if err != nil || string(out) != "a'b c" {
 		t.Fatalf("quoted value did not round-trip through sh: %q, %v", out, err)
+	}
+}
+
+func TestSharedHooksPathIsRespectedAndAnnounced(t *testing.T) {
+	repo, shared := initRepo(t), t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "config", "core.hooksPath", shared).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	msg, err := Install(repo)
+	if err != nil || !strings.Contains(msg, "outside this repository") {
+		t.Fatalf("msg=%q err=%v", msg, err)
+	}
+	if _, err := os.Stat(filepath.Join(shared, "pre-commit")); err != nil {
+		t.Fatal(err)
 	}
 }
