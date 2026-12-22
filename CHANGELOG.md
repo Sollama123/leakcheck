@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to leakcheck are recorded here. The JSON report shape is
-versioned by `schema_version` (currently `1`).
+versioned by `schema_version` (currently `2`).
 
 ## [0.2.0-beta.1] - unreleased
 
