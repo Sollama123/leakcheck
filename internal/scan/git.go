@@ -47,7 +47,8 @@ func gitError(command, stderr string, err error) error {
 	if msg == "" {
 		return fmt.Errorf("git %s: %w", command, err)
 	}
-	if strings.Contains(msg, "promisor") {
+	// The second wording is what older git says when protocol.allow stops it.
+	if strings.Contains(msg, "promisor") || strings.Contains(msg, "' not allowed") {
 		return errors.New("this is a partial clone, and leakcheck never downloads the missing history. Run git fetch --refetch --no-filter first, or use --no-history")
 	}
 	return fmt.Errorf("git %s: %s", command, msg)
