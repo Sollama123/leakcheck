@@ -32,9 +32,17 @@ func Run(opts Options) (*Report, error) {
 	if opts.MaxFileBytes <= 0 {
 		opts.MaxFileBytes = defaultMaxFileBytes
 	}
-	root, only := abs, ""
+	// The path you name is followed if it is a symlink; links found inside are not.
+	target, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", opts.Path, err)
+	}
+	root, only := target, ""
 	if !fi.IsDir() {
-		root, only = filepath.Dir(abs), filepath.Base(abs)
+		if opts.Staged {
+			return nil, fmt.Errorf("--staged takes a folder, not a file: %s", opts.Path)
+		}
+		root, only = filepath.Dir(target), filepath.Base(target)
 	}
 
 	ig, err := loadIgnore(filepath.Join(root, ignoreFileName))
@@ -64,7 +72,7 @@ func Run(opts Options) (*Report, error) {
 		var files []string
 		if only != "" {
 			files = []string{only}
-		} else if files, err = listFiles(root, repo); err != nil {
+		} else if files, err = listFiles(root, repo, &r.Skipped.Unreadable); err != nil {
 			return nil, err
 		}
 		found = scanTree(root, files, ig, opts.MaxFileBytes, r)
@@ -205,6 +213,12 @@ func plural(one, many string, n int) string {
 		return one
 	}
 	return many
+}
+
+// SameKey reports whether two findings are the same secret. Masked values are
+// too short to tell secrets apart.
+func (f Finding) SameKey(g Finding) bool {
+	return f.Pattern == g.Pattern && f.Masked == g.Masked && f.secret == g.secret
 }
 
 // scanText checks consecutive lines, the first of which is line number first.

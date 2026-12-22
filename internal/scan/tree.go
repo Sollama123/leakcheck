@@ -15,9 +15,9 @@ import (
 
 // listFiles names every file you would actually upload: tracked plus untracked
 // non-ignored files inside git, or a plain directory walk outside git.
-func listFiles(root string, repo bool) ([]string, error) {
+func listFiles(root string, repo bool, unreadable *int) ([]string, error) {
 	if !repo {
-		return walkFiles(root)
+		return walkFiles(root, unreadable)
 	}
 	out, err := gitOut(root, "ls-files", "-z", "-co", "--exclude-standard")
 	if err != nil {
@@ -113,13 +113,14 @@ func decodeUTF16(data []byte) []byte {
 // walkFiles lists regular files under root for the non-git fallback. It skips
 // .git, .hg, .svn and node_modules; everything else (including dotfiles such
 // as .env) is scanned.
-func walkFiles(root string) ([]string, error) {
+func walkFiles(root string, unreadable *int) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == root {
 				return err
 			}
+			*unreadable++
 			if d != nil && d.IsDir() {
 				return filepath.SkipDir
 			}

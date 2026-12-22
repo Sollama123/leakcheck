@@ -38,6 +38,9 @@ versioned by `schema_version` (currently `2`).
 - Google keys ending in `-` and UTF-16 files were missed.
 - Placeholders, sequential examples and PEM headers quoted in code were reported.
 - Control characters in file names reached the terminal.
+- Naming a symlinked folder or file reported it clean without reading it.
+- Two different short secrets with the same mask were shown as one.
+- Unreadable folders outside git are now counted as skipped.
 
 ### Faster
 

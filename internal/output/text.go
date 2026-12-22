@@ -29,11 +29,10 @@ func RenderText(w io.Writer, r *scan.Report, color bool) error {
 		fmt.Fprintln(bw, style(color, "33", "note: "+note))
 	}
 
-	seen, inHistory := "", false
+	inHistory := false
 	for i, f := range r.Findings {
 		// Findings for one secret are adjacent; head each group once.
-		if id := f.Pattern + "\x00" + f.Masked; id != seen {
-			seen = id
+		if i == 0 || !f.SameKey(r.Findings[i-1]) {
 			fmt.Fprintf(bw, "\n%s  %s  %s\n", style(color, severityColor(f.Severity), strings.ToUpper(f.Severity)), bold(f.Description), f.Masked)
 		}
 		where := ""
@@ -54,7 +53,7 @@ func RenderText(w io.Writer, r *scan.Report, color bool) error {
 		}
 		fmt.Fprintln(bw)
 		// Print how to revoke after the group's last location.
-		if i+1 < len(r.Findings) && r.Findings[i+1].Pattern+"\x00"+r.Findings[i+1].Masked == seen {
+		if i+1 < len(r.Findings) && r.Findings[i+1].SameKey(f) {
 			continue
 		}
 		if f.RevokeURL != "" {

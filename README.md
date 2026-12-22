@@ -33,8 +33,8 @@ go install github.com/Sollama123/leakcheck@latest   # lands in $(go env GOPATH)/
 
 Or download a macOS, Linux or Windows binary (with `SHA256SUMS`) from the
 [releases page](https://github.com/Sollama123/leakcheck/releases), once a release
-is published. Or build a clone with `go build`. Git is needed for history and
-staged changes; a plain folder works without it.
+is published. Or build a clone with `go build`. Git 2.31 or newer is needed for history
+and staged changes; a plain folder works without it.
 
 ## Use
 
@@ -131,10 +131,11 @@ A clean result means nothing matched, not that there is no secret.
 - Unknown formats, keys split across lines or base64-wrapped, and keys in
   images, archives or other binary files are not found.
 - Files over 10 MB are skipped and counted in the header.
-- Symlinks are not followed. Submodules and nested repositories are counted;
+- Symlinks inside the scanned folder are not followed. Submodules and nested repositories are counted;
   scan each one itself.
 - A shallow clone has no older history; leakcheck says so.
-- UTF-16 files are read in your working tree, not in history.
+- UTF-16 files are read in your working tree, not in staged changes or history,
+  so the pre-commit hook does not see them.
 - Keys are never checked against the provider (that would need the network).
 
 ## Privacy

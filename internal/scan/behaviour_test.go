@@ -164,3 +164,35 @@ func TestBareRepoIsAnErrorAndBigAddsKeepLineNumbers(t *testing.T) {
 		t.Fatalf("findings = %+v", r.Findings)
 	}
 }
+
+// Naming a symlink must scan what it points to, not report it clean.
+func TestNamedSymlinkIsFollowed(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	key := "ghp_" + "aB3dE6gH9jK2mN5pQ8rS" + "1tU4vW7xY0zA3cD6"
+	if err := os.WriteFile(filepath.Join(real, ".env"), []byte("k="+key+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{"dirlink": real, "filelink": filepath.Join(real, ".env")} {
+		p := filepath.Join(dir, link)
+		if err := os.Symlink(target, p); err != nil {
+			t.Skip("no symlinks here:", err)
+		}
+		r, err := Run(Options{Path: p})
+		if err != nil || len(r.Findings) != 1 {
+			t.Fatalf("%s: want 1 finding, got %v %+v", link, err, r)
+		}
+	}
+}
+
+// Short secrets mask alike; the report must still keep them apart.
+func TestSameKeyIgnoresMaskCollisions(t *testing.T) {
+	a := Finding{Pattern: "generic-secret", Masked: "ab…", secret: "ab1"}
+	b := Finding{Pattern: "generic-secret", Masked: "ab…", secret: "ab2"}
+	if a.SameKey(b) || !a.SameKey(a) {
+		t.Fatal("SameKey must compare the secrets")
+	}
+}
