@@ -6,7 +6,7 @@
   "homepage": "https://github.com/Sollama123/leakcheck",
   "repository": "https://github.com/Sollama123/leakcheck",
   "license": "MIT",
-  "keywords": ["security", "secrets", "api-keys", "git"],
+  "keywords": ["security", "secrets", "secret-scanner", "secret-scanning", "api-keys", "leaked-keys", "credentials", "git", "pre-commit", "mcp"],
   "mcpServers": {
     "leakcheck": { "command": "leakcheck", "args": ["--mcp"] }
   }

@@ -1,0 +1,21 @@
+name: Missed key
+description: leakcheck did not find a key it should know
+title: "Missed: "
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste a real key**, not even a revoked one. Describe its shape."
+  - type: textarea
+    id: provider
+    attributes:
+      label: Which provider and kind of key?
+      description: "A link to their documentation of the format helps most."
+    validations:
+      required: true
+  - type: textarea
+    id: shape
+    attributes:
+      label: What does it look like?
+      description: "Prefix, length and characters, for example: abc_ and then 32 letters and digits."
+    validations:
+      required: true

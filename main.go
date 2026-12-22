@@ -1,6 +1,6 @@
 // Command leakcheck finds API keys left in a project's files, staged changes
-// and git history, then tells you exactly where to revoke them. It never
-// touches the network.
+// and git history, then tells you exactly where to revoke them. It works
+// offline; with --github it lets git clone the repositories you name.
 package main
 
 import (

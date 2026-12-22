@@ -1,0 +1,21 @@
+name: False alarm
+description: leakcheck reported something that is not a secret
+title: "False alarm: "
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste a real key**, not even a revoked one. Describe its shape."
+  - type: textarea
+    id: finding
+    attributes:
+      label: What did it report?
+      description: "The finding as leakcheck prints it, with the masked value."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it not a secret?
+      description: "What the value really is and what the line around it looks like."
+    validations:
+      required: true
