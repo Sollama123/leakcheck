@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/macforgehq/leakcheck/internal/patterns"
-	"github.com/macforgehq/leakcheck/internal/scan"
+	"github.com/macshed/leakcheck/internal/patterns"
+	"github.com/macshed/leakcheck/internal/scan"
 )
 
 // RenderText writes the human report: one block per secret, then what to do.

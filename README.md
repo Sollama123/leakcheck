@@ -1,8 +1,8 @@
 # leakcheck: find leaked API keys in your code, git history and GitHub repos
 
-[![Release](https://img.shields.io/github/v/release/macforgehq/leakcheck?color=0969da)](https://github.com/macforgehq/leakcheck/releases/latest)
-[![Go Reference](https://pkg.go.dev/badge/github.com/macforgehq/leakcheck.svg)](https://pkg.go.dev/github.com/macforgehq/leakcheck)
-[![License: MIT](https://img.shields.io/github/license/macforgehq/leakcheck?color=24292f)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/macshed/leakcheck?color=0969da)](https://github.com/macshed/leakcheck/releases/latest)
+[![Go Reference](https://pkg.go.dev/badge/github.com/macshed/leakcheck.svg)](https://pkg.go.dev/github.com/macshed/leakcheck)
+[![License: MIT](https://img.shields.io/github/license/macshed/leakcheck?color=24292f)](LICENSE)
 
 leakcheck is a small, free secret scanner. It finds API keys, tokens, passwords
 and private keys in your files, your staged changes, your whole git history and
@@ -36,17 +36,17 @@ CRITICAL  OpenRouter API key  sk-or-v1…96fb
 Try it on the current folder without installing it (needs [Go](https://go.dev/dl/) 1.22 or newer):
 
 ```sh
-go run github.com/macforgehq/leakcheck@latest
+go run github.com/macshed/leakcheck@latest
 ```
 
 Install it:
 
 ```sh
-go install github.com/macforgehq/leakcheck@latest   # lands in $(go env GOPATH)/bin
+go install github.com/macshed/leakcheck@latest   # lands in $(go env GOPATH)/bin
 ```
 
 No Go? Download the macOS, Linux or Windows binary from the
-[latest release](https://github.com/macforgehq/leakcheck/releases/latest) and
+[latest release](https://github.com/macshed/leakcheck/releases/latest) and
 check it against `SHA256SUMS`. History and staged changes need Git 2.25 or newer;
 a plain folder works without git.
 
@@ -143,8 +143,8 @@ With the [pre-commit](https://pre-commit.com) framework instead:
 
 ```yaml
 repos:
-  - repo: https://github.com/macforgehq/leakcheck
-    rev: v0.2.3
+  - repo: https://github.com/macshed/leakcheck
+    rev: v0.2.4
     hooks:
       - id: leakcheck
 ```
@@ -158,7 +158,7 @@ In Claude Code, install the plugin. It contains the skill and the MCP server and
 needs `leakcheck` on your `PATH`:
 
 ```
-/plugin marketplace add macforgehq/leakcheck
+/plugin marketplace add macshed/leakcheck
 /plugin install leakcheck@leakcheck
 ```
 
@@ -193,7 +193,7 @@ the agent's skills folder. It uses the command line.
 - uses: actions/checkout@v5
   with:
     fetch-depth: 0          # without this there is no history to scan
-- uses: macforgehq/leakcheck@v0.2.3
+- uses: macshed/leakcheck@v0.2.4
   with:
     args: ""                # e.g. --baseline .leakcheck-baseline.json
 ```
@@ -286,7 +286,7 @@ Pick another tool if you need more:
 ## Contributing
 
 A missed key format or a false alarm is the most useful thing to
-[report](https://github.com/macforgehq/leakcheck/issues/new/choose). Never paste a
+[report](https://github.com/macshed/leakcheck/issues/new/choose). Never paste a
 real key. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add a rule.
 
 ## License

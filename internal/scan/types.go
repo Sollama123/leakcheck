@@ -2,7 +2,7 @@
 package scan
 
 // Version is the leakcheck release version; release builds stamp the tag over it.
-var Version = "0.2.3"
+var Version = "0.2.4"
 
 // SchemaVersion identifies the JSON report shape. Bump it only for breaking changes.
 const SchemaVersion = 2

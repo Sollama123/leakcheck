@@ -5,8 +5,8 @@ import (
 	"io"
 	"net/url"
 
-	"github.com/macforgehq/leakcheck/internal/patterns"
-	"github.com/macforgehq/leakcheck/internal/scan"
+	"github.com/macshed/leakcheck/internal/patterns"
+	"github.com/macshed/leakcheck/internal/scan"
 )
 
 type obj = map[string]any
@@ -50,7 +50,7 @@ func RenderSARIF(w io.Writer, r *scan.Report) error {
 		"runs": []obj{{
 			"tool": obj{"driver": obj{
 				"name": "leakcheck", "version": r.ToolVersion,
-				"informationUri": "https://github.com/macforgehq/leakcheck", "rules": rules,
+				"informationUri": "https://github.com/macshed/leakcheck", "rules": rules,
 			}},
 			"results": results,
 		}},

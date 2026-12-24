@@ -31,8 +31,8 @@ Exit code 0 is clean, 1 means findings (not a failure of the command), 2 is an
 error: read stderr, and do not report an error as clean.
 
 If the command is missing, tell the user and offer
-`go install github.com/macforgehq/leakcheck@latest` or a binary from
-https://github.com/macforgehq/leakcheck/releases. Install it only if they agree.
+`go install github.com/macshed/leakcheck@latest` or a binary from
+https://github.com/macshed/leakcheck/releases. Install it only if they agree.
 
 ## When something is found
 

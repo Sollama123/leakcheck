@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/macforgehq/leakcheck/internal/scan"
+	"github.com/macshed/leakcheck/internal/scan"
 )
 
 // RenderJSON writes the stable machine-readable report (see scan.SchemaVersion).

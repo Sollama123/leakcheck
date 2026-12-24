@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/macforgehq/leakcheck/internal/patterns"
-	"github.com/macforgehq/leakcheck/internal/scan"
+	"github.com/macshed/leakcheck/internal/patterns"
+	"github.com/macshed/leakcheck/internal/scan"
 )
 
 func cliTestSecret(prefix string, n int) string {
