@@ -1,6 +1,6 @@
 {
   "name": "leakcheck",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Find leaked API keys in files, staged changes, git history and your GitHub repositories. Keys always masked. Needs the leakcheck command on your PATH.",
   "author": { "name": "Sollama123", "url": "https://github.com/Sollama123" },
   "homepage": "https://github.com/macshed/leakcheck",

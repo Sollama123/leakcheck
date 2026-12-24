@@ -9,10 +9,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/macshed/leakcheck/internal/hook"
 	"github.com/macshed/leakcheck/internal/mcp"
 	"github.com/macshed/leakcheck/internal/output"
+	"github.com/macshed/leakcheck/internal/publish"
 	"github.com/macshed/leakcheck/internal/scan"
 	"github.com/macshed/leakcheck/internal/tui"
 )
@@ -21,6 +23,7 @@ const usageText = `leakcheck: find leaked API keys before you push. Keys stay ma
 
 Usage:
   leakcheck [flags] [folder or file]
+  leakcheck publish [folder]
 
 Just run "leakcheck" in your project. It checks your files (tracked and new, not
 ignored ones), staged changes and all of git history.
@@ -37,6 +40,7 @@ Common:
   leakcheck --json -o .leakcheck-baseline.json
   leakcheck --baseline .leakcheck-baseline.json
                                          accept today's findings, show new ones
+  leakcheck publish [folder]             check a repo before making it public
 
 Flags:
   --staged           only staged changes
@@ -71,6 +75,9 @@ Exit codes: 0 clean, 1 findings, 2 error
 // Run executes leakcheck with args (without the program name) and returns the
 // process exit code: 0 clean, 1 findings, 2 error.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "publish" {
+		return runPublish(args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("leakcheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {} // we print usage ourselves
@@ -277,6 +284,53 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if n := len(report.RepoErrors); n > 0 { // not clean: part of it was never read
 		fmt.Fprintf(stderr, "leakcheck: %d of the repositories could not be scanned\n", n)
 		return 2
+	}
+	return 0
+}
+
+const publishUsageText = `leakcheck publish: check whether a repository is ready to be made public.
+
+Usage:
+  leakcheck publish [folder]
+
+Checks the whole repository: leaked API keys in files, staged changes and
+history; personal author and committer emails in history; home-folder paths in
+files that would be published; files over 10 MB ever committed; tracked junk
+files; and README, LICENSE and .gitignore.
+
+Nothing is uploaded and no network is used.
+
+Exit codes: 0 ready, 1 needs attention, 2 error
+`
+
+func runPublish(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
+		fmt.Fprint(stdout, publishUsageText)
+		return 0
+	}
+	if len(args) > 1 || (len(args) == 1 && strings.HasPrefix(args[0], "-")) {
+		fmt.Fprintln(stderr, "leakcheck publish: give one folder; see leakcheck publish --help")
+		return 2
+	}
+	dir := "."
+	if len(args) == 1 {
+		dir = args[0]
+	}
+	res, err := publish.Run(dir)
+	if err != nil {
+		fmt.Fprintf(stderr, "leakcheck publish: %v\n", err)
+		return 2
+	}
+	var buf bytes.Buffer
+	if err := output.RenderPublish(&buf, res, wantColor(stdout)); err != nil {
+		fmt.Fprintf(stderr, "leakcheck publish: render: %v\n", err)
+		return 2
+	}
+	if _, err := stdout.Write(buf.Bytes()); err != nil {
+		return 2
+	}
+	if res.Failed() > 0 {
+		return 1
 	}
 	return 0
 }

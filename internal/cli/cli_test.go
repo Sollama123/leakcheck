@@ -482,6 +482,57 @@ func TestRedactNeverTouchesTheInput(t *testing.T) {
 	}
 }
 
+func TestPublishSubcommand(t *testing.T) {
+	dir := initRepo(t)
+	gitTest(t, dir, "config", "user.email", "12345+dev@users.noreply.github.com")
+	for rel, content := range map[string]string{
+		"README.md": "# demo\n", "LICENSE": "MIT\n", ".gitignore": ".build/\n", "main.go": "package main\n\nfunc main() {}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitTest(t, dir, "add", "-A")
+	gitTest(t, dir, "commit", "-q", "-m", "initial")
+
+	code, out, errOut := runCLI("publish", dir)
+	if code != 0 || errOut != "" {
+		t.Fatalf("clean repo: code = %d stderr = %q\n%s", code, errOut, out)
+	}
+	if !strings.Contains(out, "Ready to publish: all 6 checks passed.") || !strings.Contains(out, "PASS  secrets") {
+		t.Errorf("clean output:\n%s", out)
+	}
+
+	gitTest(t, dir, "config", "user.email", "me@example.com")
+	if err := os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("junk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitTest(t, dir, "add", "-A")
+	gitTest(t, dir, "commit", "-q", "-m", "second")
+	code, out, errOut = runCLI("publish", dir)
+	if code != 1 || errOut != "" {
+		t.Fatalf("dirty repo: code = %d stderr = %q\n%s", code, errOut, out)
+	}
+	if !strings.Contains(out, "Not ready to publish: 2 of 6 checks need attention.") ||
+		!strings.Contains(out, "FAIL  author emails") || !strings.Contains(out, "me@example.com") ||
+		!strings.Contains(out, "FAIL  junk files") || !strings.Contains(out, ".DS_Store") {
+		t.Errorf("dirty output:\n%s", out)
+	}
+
+	if code, out, _ := runCLI("publish", "--help"); code != 0 || !strings.Contains(out, "leakcheck publish [folder]") {
+		t.Errorf("publish --help: code = %d\n%s", code, out)
+	}
+	for _, args := range [][]string{
+		{"publish", dir, dir},
+		{"publish", "--json", dir},
+		{"publish", t.TempDir()},
+	} {
+		if code, _, errOut := runCLI(args...); code != 2 || errOut == "" {
+			t.Errorf("Run(%q) = %d, want 2", args, code)
+		}
+	}
+}
+
 func TestMCPFlagServes(t *testing.T) {
 	code, out, errOut := runCLIWith(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n", "--mcp")
 	if code != 0 || out != `{"jsonrpc":"2.0","id":1,"result":{}}`+"\n" || errOut != "" {

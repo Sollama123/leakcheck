@@ -3,6 +3,16 @@
 All notable changes to leakcheck are recorded here. The JSON report shape is
 versioned by `schema_version` (currently `2`).
 
+## [0.4.0] - 2026-12-24
+
+### Added
+
+- `leakcheck publish [folder]`: check whether a repository is ready to be made
+  public. It reports leaked keys, personal author and committer emails in
+  history, home-folder paths in files, files over 10 MB ever committed, tracked
+  junk files, and missing README, LICENSE or `.gitignore`. Exit codes: 0 ready,
+  1 needs attention, 2 error.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

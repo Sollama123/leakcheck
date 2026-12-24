@@ -114,6 +114,7 @@ leakcheck --json            # for scripts
 leakcheck --sarif -o leakcheck.sarif   # for GitHub code scanning
 leakcheck -i                # browse findings; Enter opens the revoke page
 leakcheck --plain           # plain text, no color or links
+leakcheck publish           # is this repository ready to be made public?
 ```
 
 `leakcheck --help` lists every flag. Exit codes are stable: **0** clean, **1**
@@ -129,6 +130,26 @@ It needs a terminal, only opens http(s) links, and with nothing found it prints
 the normal report.
 
 `--redact` masks only what leakcheck recognises: read the result before you share it.
+
+## Before you make a repository public
+
+```sh
+leakcheck publish           # check the repository in this folder
+leakcheck publish ~/code/app
+```
+
+`leakcheck publish` checks a whole repository before you flip it to public:
+
+- **secrets**: the normal leakcheck scan of files, staged changes and all history
+- **author emails**: commits made with a personal address instead of a noreply one
+- **home paths**: `/Users/name` or `/home/name` left in files that would be published
+- **large files**: anything over 10 MB ever committed, even if deleted later
+- **junk files**: `.DS_Store`, `Thumbs.db` and editor backups tracked by git
+- **project files**: a README, LICENSE and `.gitignore`
+
+Every check passes or fails with examples and how to fix it. Exit codes are
+**0** ready, **1** needs attention, **2** error. It works offline and uploads
+nothing.
 
 ## Already have findings? Start from a baseline
 
@@ -172,7 +193,7 @@ With the [pre-commit](https://pre-commit.com) framework instead:
 ```yaml
 repos:
   - repo: https://github.com/macshed/leakcheck
-    rev: v0.3.0
+    rev: v0.4.0
     hooks:
       - id: leakcheck
 ```
@@ -221,7 +242,7 @@ the agent's skills folder. It uses the command line.
 - uses: actions/checkout@v5
   with:
     fetch-depth: 0          # without this there is no history to scan
-- uses: macshed/leakcheck@v0.3.0
+- uses: macshed/leakcheck@v0.4.0
   with:
     args: ""                # e.g. --baseline .leakcheck-baseline.json
 ```
