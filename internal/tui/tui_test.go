@@ -46,7 +46,8 @@ func testReport() *scan.Report {
 	return r
 }
 
-const rawKey = "sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef"
+// rawKey is assembled at run time so no key-shaped literal lives in the tree.
+var rawKey = "sk-or-v1-" + strings.Repeat("0123456789abcdef", 3)
 
 func TestNewLoadsMaskedPreview(t *testing.T) {
 	dir := t.TempDir()

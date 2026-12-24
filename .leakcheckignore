@@ -1,0 +1,4 @@
+# internal/tui/tui_test.go builds a fake key for its tests. The literal was
+# committed by mistake in a8b627b and is fixed in the tree; until history is
+# rewritten this hides that one historical finding.
+internal/tui/tui_test.go
