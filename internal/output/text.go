@@ -13,11 +13,20 @@ import (
 )
 
 // RenderText writes the human report: one block per secret, then what to do.
-// color enables ANSI styling and should only be on for a terminal.
+// color enables ANSI styling and should only be on for a terminal; without it
+// the output is plain text (no escape codes at all).
 func RenderText(w io.Writer, r *scan.Report, color bool) error {
+	if color {
+		return renderTextStyled(w, r)
+	}
+	return renderTextPlain(w, r)
+}
+
+func renderTextPlain(w io.Writer, r *scan.Report) error {
+	color := false // plain path: style() is a no-op
 	bw := bufio.NewWriter(w)
-	bold := func(s string) string { return style(color, "1", s) }
-	dim := func(s string) string { return style(color, "2", s) }
+	bold := func(s string) string { return s }
+	dim := func(s string) string { return s }
 
 	meta := []string{fmt.Sprintf("%d %s", r.FilesScanned, plural("file", "files", r.FilesScanned))}
 	if r.CommitsScanned > 0 {

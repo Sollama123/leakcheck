@@ -101,7 +101,7 @@ func TestHelpFlag(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%s exit = %d, want 0", flag, code)
 		}
-		for _, want := range []string{"Usage:", "--staged", "--install-hook", "--sarif", "--html", "--no-color", "Exit codes: 0 clean"} {
+		for _, want := range []string{"Usage:", "--staged", "--install-hook", "--sarif", "--html", "--no-color", "--plain", "--interactive", "Exit codes: 0 clean"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s output missing %q", flag, want)
 			}
@@ -124,6 +124,10 @@ func TestBadFlagCombinationsExit2(t *testing.T) {
 		{"--github", "sam/app", "--staged"},
 		{"--github", "sam/app", "--redact"},
 		{"--github", "not a repo"},
+		{"--interactive", "--json", dir},
+		{"--interactive", "--html", dir},
+		{"--interactive", "--quiet", dir},
+		{"--interactive", "-o", filepath.Join(dir, "r.txt"), dir},
 	}
 	for _, args := range cases {
 		code, _, errOut := runCLI(args...)
@@ -291,6 +295,48 @@ func TestTextOutputDefault(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("text output missing %q\n%s", want, out)
 		}
+	}
+}
+
+func TestPlainIsAnAliasForNoColor(t *testing.T) {
+	dir := t.TempDir()
+	rawKey := cliTestSecret("ghp_", 36)
+	writeFile(t, dir, "deploy.sh", "export GITHUB_TOKEN="+rawKey+"\n")
+	code, plain, errOut := runCLI("--plain", dir)
+	if code != 1 {
+		t.Fatalf("--plain exit = %d, want 1 (stderr: %s)", code, errOut)
+	}
+	if strings.Contains(plain, "\x1b") {
+		t.Errorf("--plain emitted escape codes:\n%q", plain)
+	}
+	for _, want := range []string{"CRITICAL  GitHub token", "deploy.sh:1", "revoke: https://github.com/settings/tokens"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("--plain output missing %q\n%s", want, plain)
+		}
+	}
+}
+
+func TestInteractiveNeedsTerminal(t *testing.T) {
+	dir := t.TempDir()
+	rawKey := cliTestSecret("ghp_", 36)
+	writeFile(t, dir, "deploy.sh", "export GITHUB_TOKEN="+rawKey+"\n")
+	for _, flag := range []string{"--interactive", "-i"} {
+		code, _, errOut := runCLI(flag, dir)
+		if code != 2 || !strings.Contains(errOut, "needs a terminal") {
+			t.Errorf("%s without a terminal: code=%d stderr=%q", flag, code, errOut)
+		}
+	}
+}
+
+func TestInteractiveCleanScanPrintsNormalReport(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "main.go", "package main\n\nfunc main() {}\n")
+	code, out, errOut := runCLI("--interactive", dir)
+	if code != 0 {
+		t.Fatalf("clean --interactive exit = %d, stderr: %s", code, errOut)
+	}
+	if !strings.Contains(out, "0 keys in 0 files. Nothing to revoke.") {
+		t.Errorf("clean --interactive output = %q", out)
 	}
 }
 

@@ -25,30 +25,48 @@ CRITICAL  OpenRouter API key  sk-or-v1…96fb
 2 keys in 2 files. If any of these was ever pushed or shared, treat it as leaked: revoke it, then rotate.
 ```
 
+- **100% offline for local scans.** Zero telemetry and nothing uploaded: leakcheck contains no network code. The only opt-in exception is `leakcheck --github`, which uses `git` and `gh` to clone the repositories you ask it to scan.
+- **Zero config.** One binary, no rules file, no account: built-in provider formats and a default scan of files, staged changes and full git history.
+- **Direct revocation links.** Every finding names the provider page to revoke or rotate the key (`leakcheck --patterns` lists them all).
 - **Finds what you deleted.** A key removed in a later commit is still in git history, and still leaked.
-- **Checks GitHub too.** `leakcheck --github @me` scans all your repositories, private ones included (forks only by name).
 - **Stops the next leak.** Use it as a [pre-commit hook](#pre-commit-hook) or a [GitHub Action](#github-action-secret-scanning-in-ci).
-- **Made for AI coding agents.** An [MCP server and a skill](#for-ai-models-mcp-server-and-skill) let them check for keys, and only ever return masked ones.
-- **Private.** Keys are masked in every output and nothing is uploaded. It works offline; only `--github` downloads.
+- **Readable in a terminal, usable by agents.** Color-coded severity badges, boxed findings and clickable revoke links; `leakcheck -i` browses findings interactively. An [MCP server and a skill](#for-ai-models-mcp-server-and-skill) let AI agents check for keys and only ever return masked ones.
+- **Private by default.** Keys are masked in every output; `--github @me` also scans your GitHub repositories, private ones included (forks only by name).
 
-## Quick start
+## Demo
 
-Try it on the current folder without installing it (needs [Go](https://go.dev/dl/) 1.22 or newer):
+<!-- Placeholder: record a terminal GIF of `leakcheck` finding a leaked key and
+     `leakcheck -i` moving through findings and pressing Enter to open the
+     revoke page, save it as docs/demo.gif, then replace this block with
+     ![leakcheck in the terminal](docs/demo.gif). -->
+_Terminal demo GIF coming soon._
 
-```sh
-go run github.com/macshed/leakcheck@latest
-```
+## Install
 
-Install it:
+One binary, no config. History and staged changes need Git 2.25 or newer; a plain
+folder works without git.
+
+**Go** ([Go](https://go.dev/dl/) 1.26 or newer):
 
 ```sh
 go install github.com/macshed/leakcheck@latest   # lands in $(go env GOPATH)/bin
 ```
 
-No Go? Download the macOS, Linux or Windows binary from the
-[latest release](https://github.com/macshed/leakcheck/releases/latest) and
-check it against `SHA256SUMS`. History and staged changes need Git 2.25 or newer;
-a plain folder works without git.
+Try it on the current folder without installing it:
+
+```sh
+go run github.com/macshed/leakcheck@latest
+```
+
+**Binary**: download the macOS, Linux or Windows build from the
+[latest release](https://github.com/macshed/leakcheck/releases/latest) and check
+it against `SHA256SUMS`.
+
+**Homebrew** (macOS/Linux): a `macshed/tap` formula is planned; until it lands,
+use Go or the release binary above.
+
+**pre-commit**: use the framework snippet below, or `leakcheck --install-hook`
+for a plain Git hook; see [Pre-commit hook](#pre-commit-hook).
 
 ## Scan the code you already have on GitHub
 
@@ -94,11 +112,21 @@ leakcheck --install-hook    # check every commit
 leakcheck --html -o report.html   # one page to read, print or keep
 leakcheck --json            # for scripts
 leakcheck --sarif -o leakcheck.sarif   # for GitHub code scanning
+leakcheck -i                # browse findings; Enter opens the revoke page
+leakcheck --plain           # plain text, no color or links
 ```
 
 `leakcheck --help` lists every flag. Exit codes are stable: **0** clean, **1**
 findings, **2** error. `--quiet` prints nothing but still writes the `-o` file.
-Color is used only in a terminal; `--no-color` or `NO_COLOR=1` turns it off.
+In a terminal the report is styled (severity badges, boxed findings, clickable
+`revoke:` links); `--plain`, `--no-color` or `NO_COLOR=1` gives plain text, and
+piped output is always plain.
+
+`leakcheck -i` (or `--interactive`) browses the findings in the terminal: ↑/↓
+(or `k`/`j`) move between secrets, the source line is previewed with the key
+masked, Enter opens the revocation page in your default browser, and `q` quits.
+It needs a terminal, only opens http(s) links, and with nothing found it prints
+the normal report.
 
 `--redact` masks only what leakcheck recognises: read the result before you share it.
 
@@ -144,7 +172,7 @@ With the [pre-commit](https://pre-commit.com) framework instead:
 ```yaml
 repos:
   - repo: https://github.com/macshed/leakcheck
-    rev: v0.2.4
+    rev: v0.3.0
     hooks:
       - id: leakcheck
 ```
@@ -193,7 +221,7 @@ the agent's skills folder. It uses the command line.
 - uses: actions/checkout@v5
   with:
     fetch-depth: 0          # without this there is no history to scan
-- uses: macshed/leakcheck@v0.2.4
+- uses: macshed/leakcheck@v0.3.0
   with:
     args: ""                # e.g. --baseline .leakcheck-baseline.json
 ```
@@ -254,8 +282,9 @@ A clean result means nothing matched, not that there is no secret.
 
 No telemetry, and nothing is uploaded. leakcheck contains no network code: it runs
 your local `git`, and only `--github` lets `git` and `gh` download from GitHub.
-Keys are masked in every output, including when a key is part of a file name;
-source lines are never echoed.
+Keys are masked in every output, including when a key is part of a file name.
+Source lines are never echoed in reports; `--interactive` previews them with the
+key masked.
 
 ## Questions
 

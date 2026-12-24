@@ -3,6 +3,26 @@
 All notable changes to leakcheck are recorded here. The JSON report shape is
 versioned by `schema_version` (currently `2`).
 
+## [0.3.0] - 2026-12-24
+
+### Added
+
+- Styled terminal report: color-coded severity badges, one boxed card per
+  secret, and clickable revoke links (OSC 8) in terminals that support them.
+  Everything still prints the same facts as before; `--plain` is an alias for
+  `--no-color`, and piped output stays plain.
+- `leakcheck -i` / `--interactive`: a terminal browser for findings built on
+  Bubble Tea. Arrow keys (or `k`/`j`) move between secrets, the source line is
+  previewed with the key masked, Enter opens the revocation page in the default
+  browser, `q` quits. Only http(s) links are opened.
+- New dependencies: `charm.land/lipgloss/v2` and `charm.land/bubbletea/v2`.
+
+### Changed
+
+- Go 1.26 or newer is now required (the Charm v2 libraries need it).
+- README: offline/zero-telemetry/zero-config differentiators up front, an
+  Install section, a demo GIF placeholder, and the new flags documented.
+
 ## [0.2.4] - 2026-12-23
 
 ### Changed

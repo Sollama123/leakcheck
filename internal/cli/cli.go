@@ -14,6 +14,7 @@ import (
 	"github.com/macshed/leakcheck/internal/mcp"
 	"github.com/macshed/leakcheck/internal/output"
 	"github.com/macshed/leakcheck/internal/scan"
+	"github.com/macshed/leakcheck/internal/tui"
 )
 
 const usageText = `leakcheck: find leaked API keys before you push. Keys stay masked.
@@ -50,7 +51,9 @@ Flags:
   -o file            write the --json, --html or --sarif report to a file
   --baseline file    hide findings recorded in a saved --json report
   --quiet            print nothing; exit code only (-o still writes its file)
-  --no-color         plain text (NO_COLOR=1 works too)
+  --no-color         plain text, no color or links (NO_COLOR=1 works too)
+  --plain            same as --no-color
+  -i, --interactive  browse the findings: arrows move, Enter opens the revoke link
   --patterns         list what is detected and where to revoke it
   --install-hook     add the git pre-commit hook (never overwrites yours)
   --uninstall-hook   remove it
@@ -77,6 +80,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	jsonOut := fs.Bool("json", false, "")
 	htmlOut := fs.Bool("html", false, "")
 	noColor := fs.Bool("no-color", false, "")
+	plain := fs.Bool("plain", false, "")
+	interactive := fs.Bool("interactive", false, "")
+	fs.BoolVar(interactive, "i", false, "")
 	sarifOut := fs.Bool("sarif", false, "")
 	baseline := fs.String("baseline", "", "")
 	since := fs.String("since", "", "")
@@ -121,6 +127,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if *outPath != "" && !*jsonOut && !*htmlOut && !*sarifOut && !*redact {
 		fmt.Fprintln(stderr, "leakcheck: -o needs --json, --html, --sarif or --redact")
+		return 2
+	}
+	if *interactive && (*jsonOut || *htmlOut || *sarifOut || *outPath != "" || *quiet || *mcpServer || *listPatterns || *installHook || *uninstallHook || *redact) {
+		fmt.Fprintln(stderr, "leakcheck: --interactive only combines with scan flags")
 		return 2
 	}
 	if *installHook && *uninstallHook {
@@ -214,6 +224,27 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	if *interactive && len(report.Findings) > 0 {
+		if !isTerminal(stdin) || !isTerminal(stdout) {
+			fmt.Fprintln(stderr, "leakcheck: --interactive needs a terminal to show the findings")
+			return 2
+		}
+		root := ""
+		if *github == "" && path != "-" {
+			if fi, statErr := os.Stat(abs); statErr == nil {
+				root = abs
+				if !fi.IsDir() {
+					root = filepath.Dir(abs)
+				}
+			}
+		}
+		if err := tui.Run(report, root); err != nil {
+			fmt.Fprintf(stderr, "leakcheck: %v\n", err)
+			return 2
+		}
+		return 1
+	}
+
 	if !*quiet || *outPath != "" {
 		var buf bytes.Buffer
 		switch {
@@ -224,7 +255,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		case *sarifOut:
 			err = output.RenderSARIF(&buf, report)
 		default:
-			err = output.RenderText(&buf, report, !*noColor && wantColor(stdout))
+			err = output.RenderText(&buf, report, !*noColor && !*plain && wantColor(stdout))
 		}
 		if err != nil {
 			fmt.Fprintf(stderr, "leakcheck: render report: %v\n", err)

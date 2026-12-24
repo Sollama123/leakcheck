@@ -18,7 +18,7 @@ jobs:
         go: ["stable"]
         include:
           - os: ubuntu-latest
-            go: "1.22.x" # the version go.mod promises
+            go: "1.26.x" # the version go.mod promises
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

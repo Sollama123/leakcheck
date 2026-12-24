@@ -16,7 +16,7 @@ go test -fuzz=FuzzScanLine -fuzztime=30s ./internal/patterns
 go run . .                                                     # must be clean
 ```
 
-CI runs the tests on Linux, macOS and Windows, with Go 1.22 and with Git 2.25.
+CI runs the tests on Linux, macOS and Windows, with Go 1.26 and with Git 2.25.
 
 Add a rule as one entry in
 [`internal/patterns/patterns.go`](internal/patterns/patterns.go) with a positive
